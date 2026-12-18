@@ -8,8 +8,8 @@ Pieces persist; the artist remembers, reflects, condenses, and builds a techniqu
 
 ## 1. Piece store (`storage/pieces.ts`)
 
-- `save(record)`, `get(id)`, `list()` (newest first, metadata only — journal excluded for speed via a separate `pieceMeta` projection stored alongside), `delete(id)` (also deletes its blobs).
-- Blobs keyed `piece/<id>/final.png`, `piece/<id>/frame/<n>.jpg`. Frames ≤ ~8 kB each; a piece ≈ 30 frames + 1 PNG ≈ 300–500 kB.
+- `list()` (newest first, from the `pieceMeta` store — journal excluded for speed), `delete(id)` (also deletes its blobs and meta).
+- Blobs keyed `piece/<id>/final.png`, `piece/<id>/frame/<n>.jpg`. Frames ≤ ~8 kB each; a piece ≈ 5–10 frames + 1 PNG ≈ 100–300 kB.
 - Implements Phase 4's `PieceStore` interface on IndexedDB (plus `list`/`delete` for the gallery). The record is written incrementally: created at start with `endedBy: "in_progress"`, journal flushed every round (so a crash or closed tab loses ≤ 1 round), finalised at end. On app load, pieces still `in_progress` are marked `error` with a notice "interrupted".
 
 ## 2. Memory store (`storage/memory.ts`)
