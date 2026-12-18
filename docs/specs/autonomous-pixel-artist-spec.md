@@ -137,7 +137,7 @@ Set before starting a piece; sensible defaults so the user can just type a promp
 | Setting | Default | Notes |
 |---|---|---|
 | Time budget | 4 minutes | Adjustable between 3 and 5 minutes; 5 is a hard ceiling. |
-| Round budget | ~30 rounds | Upper limit; the artist may finish earlier. |
+| Round budget | ~20 rounds | Upper limit; the artist may finish earlier. Time is normally the binding budget. |
 | Usage budget | a modest default | Per piece; always well under one subscription session's allowance. |
 | Working canvas size | 256 × 256 | 512 × 512 optional. |
 | Export size | 1024 × 1024 | Final image is scaled up from the working canvas. |
@@ -212,7 +212,7 @@ Chosen: **C**, for real style development within the CPU and usage limits.
 
 Decided by the owner: personal local tool; runs on the owner's Claude subscription through a local helper, with no API key; each piece stays well within the subscription's session allowance; each piece finishes in 3–5 minutes; journal-style studio view with filmstrip; watch-only (Stop is the only control); five-stage progress; artist memory across pieces; usage efficiency as a hard requirement; legible (non-abstract) art; failure judged by the artist, not the user; approach C; painterly look; specific subjects supported via freeform shapes, never hard-edged.
 
-Proposed by the builder (owner may override): helper starts together with the studio from one command; 4-minute default time budget; ~30-round default budget; per-piece usage budget shown as a meter; artist may step back through stages; memory is read/reset-only for the user; reruns don't write to memory; no p5.js (painting runs in a background worker, where p5.js can't).
+Proposed by the builder (owner may override): helper starts together with the studio from one command; 4-minute default time budget; ~20-round default budget; per-piece usage budget shown as a meter; artist may step back through stages; memory is read/reset-only for the user; reruns don't write to memory; no p5.js (painting runs in a background worker, where p5.js can't).
 
 ## 16. Essential vs. future
 
