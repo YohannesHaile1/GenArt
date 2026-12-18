@@ -57,10 +57,15 @@ export class EngineCore {
       try {
         const rng = this.root.fork(req.round * 1000 + index + (call.seedOffset ?? 0));
         fn({ buf: this.buf, pool: this.pool, rng, call });
-        results.push({ index, ok: true, ms: performance.now() - t0 });
-        this.onFrame?.(this.buf);
       } catch (e) {
         results.push({ index, ok: false, error: e instanceof Error ? e.message : String(e), ms: performance.now() - t0 });
+        return;
+      }
+      results.push({ index, ok: true, ms: performance.now() - t0 });
+      try {
+        this.onFrame?.(this.buf);
+      } catch (e) {
+        console.warn("onFrame callback failed", e);
       }
     });
     return { results, summary: this.summary() };
