@@ -10,8 +10,8 @@ A runnable, tested skeleton that every later phase plugs into: the project build
 
 1. **Project scaffold**
    - `package.json` scripts: `studio` (vite dev, opens browser), `build`, `test`, `test:watch`, `typecheck`, `bench` (Phase 7).
-   - Dependencies: `vite`, `typescript`, `vitest`, `jsdom` (dev), `fake-indexeddb` (dev), `@anthropic-ai/claude-agent-sdk` (added in Phase 3). Nothing else without justification in the phase doc.
-   - `tsconfig.json`: `strict`, `noUncheckedIndexedAccess`, `ES2022`, `lib: ["ES2022","DOM","WebWorker"]`.
+   - Dependencies: `vite`, `typescript`, `vitest`, `jsdom` (dev), `fake-indexeddb` (dev), `@types/node` (dev), `tsx` (dev), `@anthropic-ai/claude-agent-sdk` (added in Phase 3). Nothing else without justification in the phase doc.
+   - `tsconfig.json`: `strict`, `noUncheckedIndexedAccess`, `ES2022`, `lib: ["ES2022","DOM","DOM.Iterable"]` (worker scope typed locally in `worker.ts`; the WebWorker lib conflicts with DOM).
    - `vite.config.ts` with worker format `es` and a placeholder for the helper plugin.
    - Node ≥ 20 required (owner has 24).
 

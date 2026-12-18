@@ -6,7 +6,7 @@
 
 **Files:**
 - Create: `src/ui/debugPanel.ts` (shown with `?debug` in the URL), `docs/perf/reference-prompts.md`, `docs/perf/live-runs.md`, `docs/perf/quality-log.md`, `docs/perf/smoke-checklist.md`, `docs/perf/thumbs/` (PNG thumbnails of reference pieces)
-- Modify (as tuning requires): `src/shared/types.ts` (`DEFAULT_SETTINGS`), `src/director/prompts.ts`, `src/director/director.ts` (look cadence constant only), op default params/summaries
+- Modify (as tuning requires): `src/shared/types.ts` (`DEFAULT_SETTINGS`), `src/director/prompts.ts`, `src/director/director.ts` (look cadence constant and the `debug` event only), op default params/summaries
 - Test: existing tests must stay green; update snapshot-like expectations only where defaults intentionally changed.
 
 **Interfaces:**
@@ -20,7 +20,7 @@
 
 - [ ] **Step 1:** Implement the debug panel (subscribes to Director events; Director emits an extra `debug` event `{round, aiMs, engineMs, usage}` — add it to `DirectorEvent` in `director.ts` and types if needed, covered by a unit test asserting one `debug` event per round).
 - [ ] **Step 2: Baseline runs** — paint all 5 prompts with defaults; record per piece in `live-runs.md`: duration, rounds, endedBy, weighted usage, cacheRead share of input after round 2, verdict, avg AI latency, max engine ms; save thumbnails.
-- [ ] **Step 3: Tune** until all 5 finish in 3–5 min, within the usage budget, with cache reads > 70 % of input after round 2: adjust default model/effort, round budget, look cadence, usage budget, thought/op guidance in the prompt. One change per run batch; log each change and result in `quality-log.md`.
+- [ ] **Step 3: Tune** (first re-run `npm run test:live` with the real `ARTIST_TURN_SCHEMA`) until all 5 finish in 3–5 min, within the usage budget, with cache share `cacheRead / (input + cacheRead + cacheWrite)` > 70 % for rounds after round 2: adjust default model/effort, round budget, look cadence, usage budget, thought/op guidance in the prompt. One change per run batch; log each change and result in `quality-log.md`.
 - [ ] **Step 4: Quality pass** — review pieces against anti-goals: readable subject? templated? thoughts match ops? soft edges? Adjust prompt wording, op summaries/defaults or op implementations (e.g. `freeform` shading). Log before/after thumbnails.
 - [ ] **Step 5: Variety** — prompt 1 with 3 seeds; record whether compositions differ (not just colors); adjust if not.
 - [ ] **Step 6: Robustness & smoke** (`smoke-checklist.md`, each with result): kill the dev server mid-piece → paused "helper not running", restart, Retry continues; reload tab mid-piece → gallery shows interrupted piece; 512² piece completes in budget; 50 pieces in gallery list < 300 ms; Chrome Performance profile during a piece shows no main-thread task > 50 ms; Firefox: export is smooth.

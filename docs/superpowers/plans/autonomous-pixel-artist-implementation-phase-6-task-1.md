@@ -17,8 +17,8 @@
   export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Partial<Record<string, unknown>> & { class?: string; on?: Record<string, EventListener> }, ...children: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K];
   export function clear(el: Element): void;
   // router.ts
-  export type Route = { name: "studio" } | { name: "gallery" } | { name: "piece"; id: string } | { name: "memory" } | { name: "settings" };
-  export function parseRoute(hash: string): Route;        // "" or unknown → studio
+  export type Route = { name: "studio"; rerun?: string } | { name: "gallery" } | { name: "piece"; id: string } | { name: "memory" } | { name: "settings" };
+  export function parseRoute(hash: string): Route;        // "" or unknown → studio; "#/studio?rerun=abc" → {name:"studio", rerun:"abc"}
   export function startRouter(onRoute: (r: Route) => void): () => void;
   export function go(r: Route): void;
   // format.ts

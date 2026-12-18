@@ -268,6 +268,7 @@ src/
                  ops/expression/*.ts, techniques.ts, analysis.ts, encode.ts
   director/      director.ts, prompts.ts, validate.ts, budgets.ts, journal.ts, reflect.ts, backend.ts (ArtistBackend, HelperBackend), fakeBackend.ts, engineClient.ts, stores.ts (interfaces + in-memory)
   storage/       idb.ts, pieces.ts, memory.ts
+  app/           services.ts (composition: stores, backend, director factory, export, rerun, settings)
   ui/            main.ts, studio/*.ts, gallery.ts, memoryView.ts, settings.ts, dom.ts, styles.css
 helper/          plugin.ts (Vite plugin), session.ts (Agent SDK), sse.ts
 tests/           mirrors src/

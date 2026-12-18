@@ -10,7 +10,7 @@ The browser can open a Claude conversation for a piece, send it one round at a t
 
 - `helper/plugin.ts` exports a Vite plugin `artistHelper()` using `configureServer(server)` to mount middleware under `/api/`. Runs only in `vite dev` (`npm run studio`), which is how the owner runs the app.
 - Vite dev server binds to `127.0.0.1` only (`server.host = "127.0.0.1"`). Middleware rejects requests whose `Origin`/`Host` isn't the dev server origin (blocks other sites from driving the helper).
-- No state on disk; one in-memory map `sessionId → SessionHandle`. Idle sessions closed after 10 minutes.
+- No state on disk; one in-memory map `sessionId → SessionHandle`. Idle sessions closed after 6 hours (so a usage-limit pause doesn't lose the session). If a session is gone anyway (helper restart), `/api/turn` returns 404 and the Director reopens a session with a catch-up message (Phase 4 §7).
 
 ## 2. Endpoints
 
@@ -22,7 +22,7 @@ The browser can open a Claude conversation for a piece, send it one round at a t
 | `POST /api/interrupt` | `{ sessionId }` | `{ ok }` — cancels the in-flight turn only; session stays usable |
 | `POST /api/stop` | `{ sessionId }` | `{ ok }` — ends the session |
 
-SSE details: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `res.flushHeaders()`. If the browser drops the `/api/turn` request (`req.on("close")` before completion), the helper interrupts that turn.
+SSE details: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `res.flushHeaders()`. If the browser drops the `/api/turn` request (`res.on("close")` while `!res.writableEnded`), the helper interrupts that turn.
 
 Origin check: accept when `Origin` equals the dev-server origin, or when `Origin` is absent and `Host` is `127.0.0.1:<port>`/`localhost:<port>`; reject otherwise.
 

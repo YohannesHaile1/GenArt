@@ -15,7 +15,7 @@
   ```ts
   export interface AppServices {
     pieces: IdbPieceStore; memory: IdbMemoryStore; backend: ArtistBackend;
-    newDirector(): Director;                                   // fresh WorkerEngineClient per piece; reflect = createReflect(settings)
+    newDirector(): Director;                                   // fresh WorkerEngineClient per piece; reflect = createReflect()
     exportPiece(id: string, size: 512 | 1024): Promise<{ blob: Blob; filename: string }>;
     rerunSettings(id: string): Promise<{ prompt: string; settings: GenerationSettings; rerunOf: string }>;
     settings: { load(): Promise<GenerationSettings>; save(s: Omit<GenerationSettings, "seed">): Promise<void> };  // "settings" store key "defaults", falls back to DEFAULT_SETTINGS

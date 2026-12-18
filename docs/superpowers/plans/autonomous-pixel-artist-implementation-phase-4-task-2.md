@@ -17,7 +17,8 @@
   export interface RoundInfo { round: number; stage: Stage | null; timeLeftSec: number; roundsLeft: number; usagePct: number;
     lastCalls: OpCall[]; lastResults: OpResult[]; skipped: string[]; summaryText: string | null; look: boolean; isFinal: boolean; notes?: string[] }
   export function buildRoundMessage(r: RoundInfo): string;
-  export const VERDICT_ONLY_MESSAGE: string;                      // "TIME IS UP. Do not paint. Return stage refine, a one-sentence thought, ops [], and finish with your honest verdict."
+  export function buildCatchUpMessage(c: { stages: Stage[]; palette: Color[]; lastThoughts: string[]; techniques: TechniqueDef[] }): string;
+  // used by P4-T4 after a session is reopened; exact first line: "The conversation was restarted. Here is where the piece stands." then lines "Stages so far: …", "Palette: …", "Your last thoughts: …", "Techniques you defined: …"
   ```
   System prompt sections in this order with these headings: `# Who you are`, `# How you work`, `# Rules for every reply`, `# Coordinates`, `# Your operations`, `# Your techniques`, `# Notes to yourself from past pieces`, `# The request`. Content requirements (write the prose; these points must be present):
   - Who: independent painter on a pixel canvas through operations; every decision is yours; you may surprise; be honest about failure.

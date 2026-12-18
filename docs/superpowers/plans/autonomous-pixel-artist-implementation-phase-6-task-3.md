@@ -31,7 +31,7 @@
   Paused overlay text: message; `resetsAt` → "Resets at 3:40 pm" (local time); buttons Retry / End piece.
   Finished panel: verdict stars + reason (or "Stopped by you"), duration, usage, buttons Export PNG / Rerun / New piece / Open in gallery.
 
-- [ ] **Step 1: Write failing tests**
+- [ ] **Step 1: Write failing tests** (jsdom lacks `URL.createObjectURL`/`revokeObjectURL`: stub both with `vi.fn()` in a shared `tests/ui/setup.ts` imported by UI tests)
   - journal: each entry kind renders its class and key text (table-driven from `tests/ui/fixtures/directorEvents.ts`); deltas then final thought → one `.j-thought` with full text and no `.j-live`; op card text for a `lower third` rect region exact; backward stage shows `↩`; auto-follow logic (simulate `scrollTop`) and pill.
   - filmstrip: add 3 frames → 3 thumbnails in order; click calls `onOpen` with the blob and label `"round 10 · interval"`; dispose revokes URLs (spy on `URL.revokeObjectURL`).
   - studio flow: with `services` built from `FakeBackend` + `InProcessEngineClient` (engineFactory) + fake-indexeddb, submitting a prompt runs a scripted 4-round piece to `ended`; DOM shows journal entries, ≥ 1 filmstrip frame and the finished panel; a scripted `usage_limit` shows the paused overlay and Retry continues.

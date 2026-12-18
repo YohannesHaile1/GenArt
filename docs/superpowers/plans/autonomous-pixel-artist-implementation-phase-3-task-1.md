@@ -23,7 +23,7 @@
   11. Whether `result.usage` is per turn or cumulative across the query's turns (compare turn 1 and turn 2 numbers). If cumulative, the adapter must emit per-turn deltas.
 
 - [ ] **Step 1:** `npm install @anthropic-ai/claude-agent-sdk` — Expected: installs; record the version.
-- [ ] **Step 2:** Write `helper/spike.ts` running checks 1–9 sequentially with console output; build JPEG bytes for check 2 with a tiny hard-coded base64 string generated once (e.g. via any image tool, or construct from a minimal baseline JPEG).
+- [ ] **Step 2:** Write `helper/spike.ts` running checks 1–11 sequentially with console output; build JPEG bytes for check 2 with a tiny hard-coded base64 string generated once (e.g. via any image tool, or construct from a minimal baseline JPEG).
 - [ ] **Step 3: Run** `npm run spike` — Expected: each check prints PASS/FAIL with captured details. If a check fails, try the documented alternatives (e.g. `disallowedTools` list of all built-in tools; image via temp file + `Read` tool restricted to that dir) and record what works.
 - [ ] **Step 4:** Write `docs/notes/sdk-spike.md` (table above + "Implications for P3-T2/T3" bullets).
 - [ ] **Step 5:** If any finding contradicts [design phase 3](../specs/autonomous-pixel-artist-design-phase-3-local-helper.md) or plans P3-T2..T4, edit those documents to match reality in the same commit.

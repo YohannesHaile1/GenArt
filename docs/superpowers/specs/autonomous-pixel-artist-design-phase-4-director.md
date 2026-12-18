@@ -107,13 +107,13 @@ loop:
 ## 6. Finishing
 
 - Final frame (`final`), final PNG to blob store, `PieceRecord` saved with `endedBy`.
-- Verdict: from `turn.finish`. If the piece ended by the round or time budget without a verdict, one extra "verdict only" turn (no ops) is allowed **only if** ≥ 10 s of active time remain under the 300 s ceiling **and** weighted usage < 100 %. Never for `endedBy` `user_stop`, `usage`, or `error`. Otherwise verdict null.
+- Verdict: from `turn.finish` (the final-round message requires it). A piece that ends without one keeps `verdict: null`. (The earlier "verdict-only turn" was dropped in plan review as unnecessary.)
 - Close the painting session (`backend.close`).
 - Reflection: if `deps.reflect` is set, the piece is not a rerun, and `endedBy` is `artist`, `time`, or `rounds`, call `reflect(...)` **after** the piece clock stops; add its returned usage to `record.usage`, re-finalize. Piece-technique changes from stopped/errored pieces and reruns are discarded (memory untouched).
 
 ## 7. Errors and pausing
 
-- Backend errors → `paused` event with code/message; loop awaits `retry()` or `end()`. Time spent paused does **not** count against the time budget (clock paused), but the 300 s ceiling counts active time only.
+- Backend errors → `paused` event with code/message; loop awaits `retry()` or `end()`. If the session is gone (`aborted`/`helper_down`), retry reopens a session with the same system prompt and sends a catch-up message (stages, palette, last thoughts, techniques) plus the round message with a look image. Time spent paused does **not** count against the time budget (clock paused), but the 300 s ceiling counts active time only.
 - Engine errors on a single op → op result `ok:false`, continue. Engine crash → pause with `internal`.
 - `stop()` → abort in-flight turn, end immediately, `endedBy: "user_stop"`, verdict null, canvas kept.
 
