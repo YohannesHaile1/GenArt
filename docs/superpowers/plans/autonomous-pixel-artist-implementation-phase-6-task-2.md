@@ -16,9 +16,9 @@
   export function createStageMeter(): { el: HTMLElement; set(stage: Stage | null): void; finish(reason: string): void };   // marks backward moves with class "back" + label "↩ back to <stage>" for 3 s
   export function createHeader(onStop: () => void): { el: HTMLElement; update(p: Extract<DirectorEvent, { type: "progress" }>): void; setRunning(running: boolean): void };
   export function createPromptForm(o: { defaults: GenerationSettings; models: string[]; onSubmit(prompt: string, s: GenerationSettings): void }): { el: HTMLElement; setEnabled(b: boolean): void };
-  export function mountStudio(root: HTMLElement, services: AppServices): { dispose(): void };
+  export function mountStudio(root: HTMLElement, services: AppServices, opts?: { rerun?: string }): { dispose(): void };   // rerun → services.rerunSettings(id) then start immediately
   ```
-  Header text format: `round 14/20 · 2:10 / 4:00 · usage ▮▮▯▯ 31%` (usage bar: 4 cells, filled = ceil(pct/25), capped at 4). Stop button always visible while running; click calls `onStop` immediately (no confirm).
+  Header text format: `round 14/20 · 2:10 / 4:00 · usage ▮▮▯▯ 31%` from the progress event: round/`budgets.roundBudget`, `elapsedMs` (active) / `budgets.timeBudgetSec`, `usagePct` (usage bar: 4 cells, filled = ceil(pct/25), capped at 4). Stop button always visible while running; click calls `onStop` immediately (no confirm).
   Prompt form: textarea (placeholder: "Describe what you'd like the artist to paint…"), Paint button (disabled when prompt blank or helper not ready), collapsible "Settings for this piece" with the same controls as the settings screen plus seed field and 🎲 button; Ctrl/⌘+Enter submits.
   Studio layout (CSS grid): header row; canvas column (square, fits viewport height) + journal column (placeholder container `.journal`, filled in P6-T3); filmstrip row (`.filmstrip` placeholder).
 

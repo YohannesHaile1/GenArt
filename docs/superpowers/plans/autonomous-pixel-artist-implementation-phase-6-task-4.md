@@ -18,7 +18,7 @@
   export function renderMemory(root: HTMLElement, s: AppServices): Promise<void>;
   ```
   Gallery: grid of cards from `pieces.list()` only (never loads journals): thumbnail (`finalImageId` blob, else `lastFrameId`, else placeholder), prompt excerpt (≤ 80 chars + "…"), verdict stars or a "stopped"/"interrupted"/"ended early" badge, date, `fmtTokens` usage; empty state "No pieces yet — paint your first one." linking to studio.
-  Piece detail: large final image; prompt; seed + settings summary; verdict + reason; duration & usage; filmstrip; full read-only journal; actions Export PNG (size from settings), Rerun (navigates to studio and starts with `rerunSettings`), Delete (confirm dialog "Delete this piece? This can't be undone.") → back to gallery. Unknown id → "Piece not found".
+  Piece detail: large final image; prompt; seed + settings summary; verdict + reason; duration & usage; filmstrip; full read-only journal; actions Export PNG (size from settings), Rerun (`go({name:"studio", rerun: id})`), Delete (confirm dialog "Delete this piece? This can't be undone.") → back to gallery. Unknown id → "Piece not found".
   Memory view: piece count, version, notes (pre-wrapped text, or "The artist hasn't written any notes yet."), technique library cards (name, description, params, steps as `op` names joined with " → "); **Reset memory** with confirm "The artist will forget everything it has learned. Continue?" → `memory.reset()` → re-render. No editing controls.
 
 - [ ] **Step 1: Write failing tests**
