@@ -25,6 +25,14 @@ export class WorkerEngineClient implements EngineClient {
       if (m.ok) p.resolve(m.value);
       else p.reject(new Error(m.error));
     };
+    this.worker.onerror = (e: ErrorEvent) => this.failAll(`engine worker error: ${e.message || "failed to load or crashed"}`);
+    this.worker.onmessageerror = () => this.failAll("engine worker message could not be deserialized");
+  }
+
+  private failAll(message: string): void {
+    const err = new Error(message);
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
   }
 
   private call<T>(msg: Distribute<EngineRequest>): Promise<T> {

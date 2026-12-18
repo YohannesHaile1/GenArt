@@ -44,4 +44,10 @@ describe("EngineCore", () => {
     c.runOps({ round: 1, calls: [{ op: "noise_test", params: {} }, { op: "noise_test", params: {} }], palette: [], techniques: [] });
     expect(n).toBe(2);
   });
+  it("yields one ok result per call even if onFrame throws", () => {
+    const c = new EngineCore({ size: 256, seed: 1, onFrame: () => { throw new Error("boom"); } });
+    const r = c.runOps({ round: 1, calls: [{ op: "noise_test", params: {} }, { op: "noise_test", params: {} }], palette: [], techniques: [] });
+    expect(r.results).toHaveLength(2);
+    expect(r.results.every((x) => x.ok)).toBe(true);
+  });
 });

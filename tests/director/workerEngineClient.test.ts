@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { WorkerEngineClient } from "../../src/director/workerEngineClient";
+
+interface FakeWorker {
+  onmessage: ((e: MessageEvent) => void) | null;
+  onerror: ((e: ErrorEvent) => void) | null;
+  onmessageerror: ((e: MessageEvent) => void) | null;
+  postMessage(m: unknown): void;
+  terminate(): void;
+}
+const fake = (): FakeWorker => ({ onmessage: null, onerror: null, onmessageerror: null, postMessage() {}, terminate() {} });
+
+describe("WorkerEngineClient errors", () => {
+  it("rejects pending requests on worker error", async () => {
+    const w = fake();
+    const c = new WorkerEngineClient(w as unknown as Worker);
+    const p = c.summary();
+    w.onerror?.({ message: "script failed" } as ErrorEvent);
+    await expect(p).rejects.toThrow(/script failed/);
+  });
+  it("rejects pending requests on messageerror", async () => {
+    const w = fake();
+    const c = new WorkerEngineClient(w as unknown as Worker);
+    const p = c.summary();
+    w.onmessageerror?.({} as MessageEvent);
+    await expect(p).rejects.toThrow(/message/i);
+  });
+  it("resolves normal responses", async () => {
+    const w = fake();
+    w.postMessage = (m) => { const id = (m as { id: number }).id; queueMicrotask(() => w.onmessage?.({ data: { id, ok: true, value: 5 } } as MessageEvent)); };
+    const c = new WorkerEngineClient(w as unknown as Worker);
+    await expect(c.summary()).resolves.toBe(5);
+  });
+});
