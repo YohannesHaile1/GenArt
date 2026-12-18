@@ -26,17 +26,21 @@ A runnable, tested skeleton that every later phase plugs into: the project build
    - Helpers: `create`, `clear(color)`, `get/set` (inline-friendly index math), `toRGBA8(out: Uint8ClampedArray)` with sRGB encode via a 4096-entry LUT, `downsample(buffer, size)` (box filter) for analysis/thumbnails.
    - Engine owns a **scratch pool** of reusable `Float32Array`s (layer, mask) sized to the canvas to avoid per-op allocation.
 
-4. **Worker RPC** (`src/engine/worker.ts`, `src/director/engineClient.ts`)
-   - Typed request/response over `postMessage` with numeric request ids; transferables for bitmaps.
-   - Requests: `init({size, seed})`, `runOps({round, calls, techniques})`, `snapshot({size, format})`, `exportPng({size})`, `summary()`, `fresh({color})`, `restore({pngBlob})` (for future), `dispose()`.
-   - Events (worker → main, unsolicited): `frame` (an `ImageBitmap` after each op), `opDone` (`OpResult`).
+4. **Engine client interface + worker RPC** (`src/director/engineClient.ts`, `src/engine/worker.ts`)
+   - `interface EngineClient { init({size, seed}); runOps({round, calls, palette, techniques}) → {results: OpResult[], summary: CanvasSummary}; snapshot({size, format: "jpeg"|"png", quality?}) → Blob; exportPng({size}) → Blob; summary() → CanvasSummary; fresh({color}); onFrame(cb: (bmp: ImageBitmap) => void); dispose() }`.
+   - Two implementations: `WorkerEngineClient` (typed request/response over `postMessage`, numeric request ids, transferables) and `InProcessEngineClient` (calls engine functions directly; used by Node tests in Phases 4–5; its `snapshot`/`onFrame` use an injectable encoder so they work without OffscreenCanvas).
+   - Unsolicited worker → main event: `frame` (an `ImageBitmap` after each op). No per-op result events — results come back with `runOps`.
    - Phase 1 implements `init`, a stub `runOps` that runs a single test op (`fill` / `noise_test`), `frame` events, `summary` stub.
+
+4b. **AI backend interface + fake** (`src/director/backend.ts`, `src/director/fakeBackend.ts`)
+   - `ArtistBackend` interface exactly as in Phase 3 §4 (defined here so Phases 4 and 6 don't wait on Phase 3).
+   - `FakeBackend`: replays a scripted list of turns (or a function `(roundMsg) => turn`) with configurable delays, thought streaming in chunks, scripted errors (`usage_limit`, `network`), and fake usage numbers. This is how the Director and UI are developed and tested without spending subscription usage.
 
 5. **Display** (`src/ui/canvasView.ts`)
    - A `<canvas>` with CSS size fixed (e.g. 640 px) and `image-rendering: auto`, drawing each received `ImageBitmap` scaled with smoothing. Bitmaps are `close()`d after drawing. Coalesce: if multiple frames arrive within one animation frame, draw only the latest.
 
 6. **IndexedDB wrapper** (`src/storage/idb.ts`)
-   - Promise wrapper over a single database `pixel-artist` v1 with stores: `pieces` (key `id`), `blobs` (key string → `Blob`), `memory` (key `"current"` → `MemorySnapshot`), `settings` (key `"defaults"`).
+   - Promise wrapper over a single database `pixel-artist` v1 with stores: `pieces` (key `id`, full records), `pieceMeta` (key `id`, list-view projection, index `createdAt`), `blobs` (key string → `Blob`), `memory` (key `"current"` → `MemorySnapshot`), `settings` (key `"defaults"`).
    - API: `get`, `put`, `delete`, `list(store, {index?, direction?})`.
 
 7. **Test harness**

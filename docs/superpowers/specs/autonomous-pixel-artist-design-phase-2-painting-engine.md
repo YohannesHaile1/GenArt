@@ -45,7 +45,7 @@ This single compositing path means every op automatically supports regions, feat
 - `all` → mask 1.
 - `rect`, `ellipse` → analytic coverage with smoothstep feather.
 - `polygon` → scanline fill with 4× vertical supersampling + horizontal exact coverage (anti-aliased), then optional feather via separable box blur ×2 (approximates Gaussian).
-- Coordinates are normalised (0..1); polygons accept 3–64 points.
+- Coordinates are canvas units (0–100), converted to pixels here; polygons accept 3–40 points.
 
 ## 3. Blend modes (`blend.ts`)
 
@@ -53,13 +53,14 @@ This single compositing path means every op automatically supports regions, feat
 
 ## 4. Techniques (`techniques.ts`)
 
-- `TechniqueDef` (overview §4): `steps` are OpCalls whose param values may be strings `"$name"` referring to the technique's declared params, and whose region may be `"$region"` (the caller's region) or a sub-rect expressed relative to the caller's region bounding box.
+- `TechniqueDef` (overview §4): `steps` are `TechniqueStep`s whose param values may be strings `"$name"` referring to the technique's declared params, and whose region may be `"$region"` (the caller's region) or `{ relative: Rect }` — a rect in 0–100 units of the caller's region bounding box.
 - Expansion: substitute params, map relative regions into absolute ones, recurse into nested techniques up to **depth 3**, max **16** expanded ops per call. Cycles or overflow → error result.
-- The worker receives the current technique list with each `runOps` call (small) so it never needs storage access.
+- The worker receives the piece-local technique list and current palette with each `runOps` call (small) so it never needs storage access.
+- Per round, at most 3 `high`-cost ops (after expansion) execute; the rest return `ok:false, error:"deferred: too many high-cost ops this round"`.
 
 ## 5. Operation catalog (first version)
 
-Params listed briefly; all coordinates normalised, all colors hex or palette index, all strengths 0..1.
+Params listed briefly; all coordinates in canvas units (0–100), all colors hex or palette index, all strengths 0..1.
 
 ### Structure (build a readable scene)
 
@@ -71,7 +72,7 @@ Params listed briefly; all coordinates normalised, all colors hex or palette ind
 | `terrain_layer` | ridge silhouette from fbm, filled downward with vertical gradient | baseline y, amplitude, roughness, colorTop, colorBottom, edgeSoftness |
 | `horizon_haze` | atmospheric band fading upward/downward | y, height, color, density |
 | `shape` | soft circle/ellipse/rect/rounded-rect/triangle | kind, rect, color, softness, rotation, gradientTo? |
-| `freeform` | **filled outline** from a point list (subject silhouettes: a fox, a lighthouse, a figure) with optional Catmull-Rom smoothing, inner shading (direction-lit gradient), rim light, edge softness | points[3..64], smooth, color, shadeColor, lightAngle, rim, softness |
+| `freeform` | **filled outline** from a point list (subject silhouettes: a fox, a lighthouse, a figure) with optional Catmull-Rom smoothing, inner shading (direction-lit gradient), rim light, edge softness | points[3..40], smooth, color, shadeColor, lightAngle, rim, softness |
 | `stroke_path` | tapered, soft brush stroke along points (branches, hair, rays, outlines) | points, width, taper, color, softness, jitter |
 | `organic_growth` | branching L-system/space-colonisation stalks, coral, tendrils grown from seeds | origin(s), direction, generations, branchiness, thickness, color, tipColor |
 | `blob_cluster` | metaball-style soft organic masses | count, area rect, size range, colors, merge |
@@ -114,18 +115,19 @@ Each op module: < 150 lines, pure function of `(ctx, params)`, deterministic giv
 - **Display frame:** `buf → Uint8ClampedArray → ImageData → OffscreenCanvas.transferToImageBitmap()`; transferred to main.
 - **Look image:** 256 px (downsample if 512) JPEG q 0.7 via `OffscreenCanvas.convertToBlob` → base64 for the helper.
 - **Filmstrip frame:** 128 px JPEG q 0.75 Blob.
-- **Final PNG:** canvas-size PNG Blob (stored), plus on export an upscale to export size on an OffscreenCanvas with `imageSmoothingQuality: "high"`.
+- **Final PNG:** canvas-size PNG Blob (stored), plus on export an upscale to export size on an OffscreenCanvas with `imageSmoothingQuality: "high"` (Firefox ignores the quality hint and uses bilinear — still smooth at 4×, acceptable).
+- `encode.ts` is the only module touching OffscreenCanvas; everything else is pure typed-array code so it runs in Node tests. Encoding is covered by browser smoke tests (Phase 7), not unit tests.
 
 ## Performance targets (256², single worker, mid-range laptop CPU)
 
-- `low` ops < 10 ms, `medium` < 40 ms, `high` (warp, organic_growth, pixel_sort, glow r>8) < 150 ms. At 512² ≈ 4×.
+- `low` ops < 10 ms, `medium` < 40 ms, `high` (warp, organic_growth, pixel_sort, glow r>8) < 150 ms. At 512² ≈ 4×. Worst-case round (8 ops, ≤ 3 high) ≈ 0.7 s at 256².
 - No allocation inside per-pixel loops; scratch buffers reused.
 - Benchmarked in Phase 7; targets tighten or ops get optimised there, not here.
 
 ## Testing
 
 - Per op: runs on a 64² buffer with fixed seed; deterministic (hash of output equal across runs); output finite & within [0,1]; respects mask (pixels with mask 0 unchanged); respects opacity 0 (no change).
-- Golden tests for a handful of ops (small PNG snapshots, tolerance-based).
+- Determinism via output hashes plus property checks (e.g. `radial_light` brightest near center, `terrain_layer` fills below its ridge) — no golden image files.
 - Region coverage: polygon AA area within 1 % of analytic area for simple shapes; feather monotonic.
 - Blend modes against reference formulas.
 - Technique expansion: substitution, relative regions, depth limit, cycle detection, op cap.
