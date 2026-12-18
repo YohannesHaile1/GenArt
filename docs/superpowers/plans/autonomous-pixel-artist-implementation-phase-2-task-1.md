@@ -25,7 +25,7 @@
   }
   export interface OperationSpec<P = Record<string, any>> {
     name: string; family: "structure" | "expression"; summary: string; params: ParamSchema;
-    cost: "low" | "medium" | "high"; mode: "paint" | "filter"; run(ctx: OpContext, p: P): void;
+    cost: "low" | "medium" | "high"; mode: "paint" | "filter"; defaultBlend?: BlendMode; run(ctx: OpContext, p: P): void;
   }
   export function getOp(name: string): OperationSpec | undefined;
   export function listOps(): OperationSpec[];          // stable order: structure then expression, by name
@@ -49,7 +49,7 @@
   - `ops.contract.test.ts` — for **every** `listOps()` entry: default params run without throwing on 64²; output finite and within [0,1]; same seed → same hash; with region rect covering the left half and no feather, every pixel with x ≥ 34 (px) unchanged vs. init; `opacity: 0` → unchanged; `summary` ≤ 120 chars; every param has `desc`.
 - [ ] **Step 2: Run** `npx vitest run tests/engine` — Expected: FAIL.
 - [ ] **Step 3: Implement `params.ts`, `region.ts`** (polygon: scanline with 4 vertical sub-samples and exact horizontal span coverage; feather: separable box blur ×2 with radius = `feather` units in px), **`blend.ts`** (switch outside the loop; one tight loop per mode), **`registry.ts`**, **`execute.ts`** (clear layer; `paint` ops draw into layer; `filter` ops read `buf` and write full-alpha output into layer; then `composite`), group skeletons and `fill` (`structure`, `low`, `paint`, param `color` default `"#000000"`).
-- [ ] **Step 4: Wire `EngineCore.runOps`** to `executeCall` with palette resolved via `hexToLinear` once per call.
+- [ ] **Step 4: Wire `EngineCore.runOps`** to `executeCall` with palette resolved via `hexToLinear` once per call. `executeCall` uses `call.blend ?? spec.defaultBlend ?? "normal"`. Switch the P1-T4 demo in `main.ts` from `noise_test` to `fill`.
 - [ ] **Step 5: Run** `npm test` — Expected: PASS.
 - [ ] **Step 6: Commit** `feat(engine): op registry, param validation, masks, blend modes, execution pipeline`
 

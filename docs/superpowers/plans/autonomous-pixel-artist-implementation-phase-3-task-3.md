@@ -25,7 +25,7 @@
   export function createRealSdkFactory(): SdkFactory;   // strips ANTHROPIC_API_KEY from child env; settingSources []; persistSession false; tools disabled; includePartialMessages true
   // helper/session.ts
   export class SessionManager {
-    constructor(factory: SdkFactory, opts?: { idleMs?: number /*600000*/; now?: () => number });
+    constructor(factory: SdkFactory, opts?: { idleMs?: number /*6 h = 21600000, so sessions survive a usage-limit pause*/; now?: () => number });
     open(o): string;                                          // sessionId (crypto.randomUUID)
     turn(id: string, msg: UserMsg, onDelta: (thoughtChars: string) => void): Promise<{ turn: unknown; usage: Usage }>;  // rejects { code, message, resetsAt? }
     interrupt(id: string): Promise<void>;
@@ -36,7 +36,7 @@
   export function artistHelper(opts?: { factory?: SdkFactory }): import("vite").Plugin;
   ```
   Only one turn may be in flight per session (second concurrent `turn` → rejects `internal: "turn already in progress"`). `turn` feeds delta text into a fresh `ThoughtExtractor` and forwards decoded thought chars. Health is cached 60 s and **never sends a prompt**.
-  HTTP: JSON bodies ≤ 2 MB (413 otherwise); origin check via `isAllowedRequest` (403); unknown session 404; `/api/turn` streams SSE `thought_delta {text}` → `turn {turn, usage}` | `error {code, message, resetsAt?}`, heartbeat every 10 s; `req.on("close")` before completion → `interrupt`.
+  HTTP: JSON bodies ≤ 2 MB (413 otherwise); origin check via `isAllowedRequest` using the port the server **actually bound** (`server.httpServer.address().port`, tests use port 0) (403); unknown session 404; `/api/turn` streams SSE `thought_delta {text}` → `turn {turn, usage}` | `error {code, message, resetsAt?}`, heartbeat every 10 s; client disconnect detected with `res.on("close", () => { if (!res.writableEnded) interrupt() })` — **not** `req.on("close")`, which fires once the body is read. `usage` is per turn (adapter converts cumulative numbers to deltas if the spike found them cumulative).
 
 - [ ] **Step 1: Write failing tests** (fake `SdkFactory` emitting scripted `SdkEvent`s)
   - session: open → turn yields thought deltas (assembled = thought) then resolves structured + usage; error event → rejects mapped code; interrupt rejects in-flight with `interrupted` and the next turn succeeds; concurrent turn rejected; `stop` closes the query; idle sweep closes sessions older than idleMs.
