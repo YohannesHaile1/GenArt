@@ -11,7 +11,7 @@
 **Interfaces:**
 - Consumes: `EngineClient` + `InProcessEngineClient` (P1-T4/P2-T7), `ArtistBackend`/`FakeBackend`/`Clock` (P1-T5), stores/budgets/schema/validate (P4-T1), prompts (P4-T2), `listOps` (P2-T1).
 - Produces: `Director`, `PieceHandle`, `DirectorEvent`, `ReflectFn` as design phase 4 §1 (with the `canvas` event, emitted only for non-null bitmaps), except `ReflectFn` returns `Promise<{ usage: Usage | null; error?: string }>`. The `progress` event also carries `usagePct: number` (from `budgets.usagePct()`) and `elapsedMs` is **active** time. `journal.ts`: `class Journal { constructor(onEntry: (e: JournalEntry) => void, clock: Clock); add(round: number, e: Omit<JournalEntry, "t" | "round">): void; readonly entries: JournalEntry[]; drainUnflushed(): JournalEntry[] }`.
-  Behaviour (happy path in this task; pausing/stop/hard-stop/verdict-only/reflect in P4-T4):
+  Behaviour (happy path in this task; pausing/stop/hard-stop/session recovery/reflect in P4-T4):
   - `start()` returns synchronously; work begins on a microtask. Seed: `settings.seed`. Memory: `rerunOf` → that record's `memorySnapshot`, else `memory.read()`.
   - Record created at start (`endedBy:"in_progress"`, `rounds:0`), journal flushed via `appendJournal` after every round.
   - Loop per design §4 pseudo-code. Look image: `engine.snapshot({size:256, format:"jpeg", quality:0.7})` → base64 (FileReader in browser; `Buffer` fallback in Node via `blob.arrayBuffer()`).
