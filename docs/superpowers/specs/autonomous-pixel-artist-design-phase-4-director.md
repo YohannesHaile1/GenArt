@@ -128,6 +128,6 @@ loop:
   - Pause/retry/end and Stop behaviours.
   - Change-direction frames and journal entries; no stage-change frame on round 1.
   - Techniques defined in round N usable in round N+1, rejected in round N.
-  - Hard time stop calls `interrupt`; verdict-only turn rules.
+  - Hard time stop calls `interrupt`; session recovery after `aborted`.
   - Reflect hook called only for eligible pieces; its usage added.
 - Prompt builder: stable output for same inputs (byte-identical), catalog includes every registered op, size under 6 k tokens (estimated chars/4).
