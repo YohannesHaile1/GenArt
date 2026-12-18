@@ -19,6 +19,8 @@
   7. Auth: subscription used with `ANTHROPIC_API_KEY` removed from `env`; how to detect login/auth mode **without a model call**; how to list available models without a model call (or "not possible").
   8. Exact option names for effort, system prompt replacement, `settingSources: []`, `persistSession: false`, model.
   9. Latency: wall time of a minimal JSON turn with `claude-sonnet-5-5` at low effort (3 samples).
+  10. Structured output accepts a schema shaped like the real `ArtistTurn` schema: `oneOf` region variants, an open `params` object (`additionalProperties: true`), `maxLength`, `minimum/maximum`, `minItems/maxItems`, enums. Record any keyword rejected and the workaround (e.g. drop the keyword; the Director re-validates anyway).
+  11. Whether `result.usage` is per turn or cumulative across the query's turns (compare turn 1 and turn 2 numbers). If cumulative, the adapter must emit per-turn deltas.
 
 - [ ] **Step 1:** `npm install @anthropic-ai/claude-agent-sdk` — Expected: installs; record the version.
 - [ ] **Step 2:** Write `helper/spike.ts` running checks 1–9 sequentially with console output; build JPEG bytes for check 2 with a tiny hard-coded base64 string generated once (e.g. via any image tool, or construct from a minimal baseline JPEG).
@@ -27,4 +29,4 @@
 - [ ] **Step 5:** If any finding contradicts [design phase 3](../specs/autonomous-pixel-artist-design-phase-3-local-helper.md) or plans P3-T2..T4, edit those documents to match reality in the same commit.
 - [ ] **Step 6: Commit** `chore(helper): agent sdk spike and findings`
 
-**Completion criteria:** all nine rows filled with evidence; design/plans updated where needed. If checks 1, 3 or 7 are ❌ with no workaround, stop and report to the coordinator (product-level issue).
+**Completion criteria:** all eleven rows filled with evidence; design/plans updated where needed. If checks 1, 3 or 7 are ❌ with no workaround, stop and report to the coordinator (product-level issue).

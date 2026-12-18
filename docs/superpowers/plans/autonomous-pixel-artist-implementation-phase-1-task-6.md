@@ -24,6 +24,7 @@
   function openDb(name?: string /* default "pixel-artist" */): Promise<Db>;
   ```
   Schema v1: all five stores with out-of-line keys; `pieceMeta` has index `createdAt` on `value.createdAt`.
+  **Blobs:** `put` of a `Blob` stores `{ __blob: true, type, bytes: ArrayBuffer }` and `get` rebuilds a `Blob` — so jsdom/fake-indexeddb tests never structured-clone a jsdom Blob.
 
 - [ ] **Step 1: Write failing tests** (import `"fake-indexeddb/auto"` at the top; each test uses a unique db name)
   - put/get round-trip for an object and for a `Blob`-like value (`new Blob(["x"])` — check `size === 1`).

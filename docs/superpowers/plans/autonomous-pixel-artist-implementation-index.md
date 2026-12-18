@@ -6,7 +6,7 @@
 
 **Architecture:** Four parts: UI (main thread, vanilla TS), Director (main thread, the creative loop), Painting Engine (Web Worker, Float32 pixel buffer + operation registry), Helper (Vite dev-server middleware running the Claude Agent SDK on the owner's subscription). Only data crosses the decide/execute boundary: `OpCall[]` in, `OpResult[]` + `CanvasSummary` out.
 
-**Tech Stack:** TypeScript 5 (strict), Vite 6+, Vitest, jsdom, fake-indexeddb, `@anthropic-ai/claude-agent-sdk`, Canvas 2D / OffscreenCanvas, IndexedDB. No UI framework, no p5.js, no WebGL/WebGPU.
+**Tech Stack:** TypeScript 5 (strict), Vite 6+, Vitest, jsdom, fake-indexeddb, `@types/node`, `@anthropic-ai/claude-agent-sdk`, Canvas 2D / OffscreenCanvas, IndexedDB. No UI framework, no p5.js, no WebGL/WebGPU.
 
 **Spec:** [docs/specs/autonomous-pixel-artist-spec.md](../../specs/autonomous-pixel-artist-spec.md)
 **Design:** [docs/superpowers/specs/](../specs/) — `phase-0-overview` is canonical for types, glossary and budgets.
@@ -29,7 +29,7 @@
 ## Review Focus
 
 1. **AI returns junk or partial JSON** (wrong op names, strings for numbers, missing fields, coordinates outside 0–100, 200-point polygons): the round must degrade to skipped entries with reasons and the piece continues — owned by P4-T1 (validate tests) and P2-T1 (engine param clamping tests).
-2. **Usage limit or helper/network failure mid-piece:** painting pauses with a readable message (and reset time when known), the canvas and journal are kept, Retry resumes the same session, End saves the piece — owned by P4-T4 tests with `FakeBackend` scripted errors, and P3-T2 error-mapping tests.
+2. **Usage limit or helper/network failure mid-piece:** painting pauses with a readable message (and reset time when known), the canvas and journal are kept, Retry resumes (reusing the session if it still exists, otherwise reopening one and catching the artist up), End saves the piece — owned by P4-T4 tests with `FakeBackend` scripted errors, P3-T2 error-mapping tests, and P3-T4 (404 → `aborted`).
 3. **Closing or reloading the tab mid-piece:** the piece appears in the gallery marked interrupted with its journal up to the last round — owned by P5-T1 recovery test.
 4. **The 5-minute ceiling under a slow AI** (each turn 20 s): the piece ends at 300 s active time via interrupt, never later, and is saved — owned by P4-T4 fake-clock test.
 5. **Many pieces / big storage** (50+ pieces, quota errors): gallery list loads from `pieceMeta` without journals; quota failure shows a notice instead of crashing — owned by P5-T1 (quota error test) and P6-T4 (gallery uses meta list).
@@ -50,26 +50,26 @@
 | P2-T4 Expression ops A (color & texture) | `...-phase-2-task-4.md` | P2-T1 |
 | P2-T5 Expression ops B (filters & distortions) | `...-phase-2-task-5.md` | P2-T1 |
 | P2-T6 Techniques & high-cost cap | `...-phase-2-task-6.md` | P2-T1 |
-| P2-T7 Analysis, encoding, worker wiring | `...-phase-2-task-7.md` | P2-T1 (P2-T2..T6 for full catalog) |
+| P2-T7 Analysis, encoding, worker wiring | `...-phase-2-task-7.md` | P2-T6 |
 | P3-T1 Agent SDK spike (live) | `...-phase-3-task-1.md` | P1-T1 |
-| P3-T2 Helper pure utilities (SSE, extractor, origin, errors) | `...-phase-3-task-2.md` | P1-T1 |
+| P3-T2 Helper pure utilities (SSE, extractor, origin, errors) | `...-phase-3-task-2.md` | P1-T5 |
 | P3-T3 Session manager & Vite plugin | `...-phase-3-task-3.md` | P3-T1, P3-T2 |
 | P3-T4 HelperBackend client & live test | `...-phase-3-task-4.md` | P1-T5, P3-T3 |
 | P4-T1 Stores, budgets, turn schema, validation | `...-phase-4-task-1.md` | P1-T5, P2-T1 |
 | P4-T2 Prompts | `...-phase-4-task-2.md` | P4-T1, P2-T7 |
-| P4-T3 Director round loop | `...-phase-4-task-3.md` | P4-T2, P1-T4 |
+| P4-T3 Director round loop | `...-phase-4-task-3.md` | P4-T2, P2-T2..T7 |
 | P4-T4 Pause, stop, hard stop, verdict, reflect hook | `...-phase-4-task-4.md` | P4-T3 |
 | P5-T1 IndexedDB PieceStore & MemoryStore | `...-phase-5-task-1.md` | P1-T6, P4-T1 |
 | P5-T2 Reflection & memory merge | `...-phase-5-task-2.md` | P4-T4 |
-| P5-T3 Export & rerun | `...-phase-5-task-3.md` | P5-T1, P2-T7 |
-| P6-T1 App shell, router, styles, settings, helper status | `...-phase-6-task-1.md` | P1-T1 |
+| P5-T3 Export & rerun | `...-phase-5-task-3.md` | P5-T1, P5-T2, P4-T4, P3-T4, P2-T7 |
+| P6-T1 App shell, router, styles, settings, helper status | `...-phase-6-task-1.md` | P1-T5 |
 | P6-T2 Studio idle, header, stage meter, canvas | `...-phase-6-task-2.md` | P6-T1, P4-T3, P5-T3 |
 | P6-T3 Journal, filmstrip, overlays, live wiring | `...-phase-6-task-3.md` | P6-T2, P4-T4 |
-| P6-T4 Gallery, piece detail, memory view | `...-phase-6-task-4.md` | P6-T1, P5-T1, P5-T3 |
-| P7-T1 Engine benchmarks & optimisation | `...-phase-7-task-1.md` | P2-T7 |
+| P6-T4 Gallery, piece detail, memory view | `...-phase-6-task-4.md` | P6-T3, P5-T3 |
+| P7-T1 Engine benchmarks & optimisation | `...-phase-7-task-1.md` | P2-T2..T7 |
 | P7-T2 Live tuning, quality pass, robustness | `...-phase-7-task-2.md` | all |
 
-`...` = `autonomous-pixel-artist-implementation`. Parallel waves: {P1-T2, P1-T5, P1-T6, P3-T1, P3-T2, P6-T1} after P1-T1; {P2-T2..T6} after P2-T1; P3 runs alongside P2.
+`...` = `autonomous-pixel-artist-implementation`. Parallel waves: {P1-T2, P1-T5, P1-T6, P3-T1} after P1-T1; {P3-T2, P6-T1} after P1-T5; {P2-T2..T6} after P2-T1 (P2-T6 edits `core.ts`; P2-T2..T5 must not); P3 runs alongside P2.
 
 ## Shared contracts introduced by plans (beyond overview §4)
 
@@ -111,10 +111,10 @@ export class EngineCore {
   fresh(color: Color): void;
 }
 
-// src/engine/encode.ts  (browser only)
-export interface Encoder { bitmap(b: PixelBuffer): Promise<ImageBitmap>; jpeg(b: PixelBuffer, size: number, quality: number): Promise<Blob>; png(b: PixelBuffer, size: number): Promise<Blob> }
+// src/engine/encode.ts  (browser only) — bitmap is SYNCHRONOUS (OffscreenCanvas.transferToImageBitmap) so the worker posts a frame from inside onFrame, once per op
+export interface Encoder { bitmap(b: PixelBuffer): ImageBitmap; jpeg(b: PixelBuffer, size: number, quality: number): Promise<Blob>; png(b: PixelBuffer, size: number): Promise<Blob> }
 
-// src/director/engineClient.ts
+// src/director/engineClient.ts (interface only; InProcessEngineClient lives in src/director/inProcessEngineClient.ts so the main bundle never imports the engine)
 export interface EngineClient {
   init(o: { size: 256 | 512; seed: number }): Promise<void>;
   runOps(r: RunOpsRequest): Promise<RunOpsResult>;
@@ -134,7 +134,7 @@ export interface SessionRef { id: string }
 export interface ArtistBackend {
   health(): Promise<HealthStatus>;
   open(o: { model: string; effort: Effort; systemPrompt: string; schema: object }): Promise<SessionRef>;
-  turn(s: SessionRef, msg: { text: string; image?: string }, onThought: (delta: string) => void): Promise<{ turn: unknown; usage: Usage }>;
+  turn(s: SessionRef, msg: { text: string; image?: string /* raw base64 JPEG, NO data: prefix */ }, onThought: (delta: string) => void): Promise<{ turn: unknown; usage: Usage /* this turn only, not cumulative */ }>;
   interrupt(s: SessionRef): Promise<void>;
   close(s: SessionRef): Promise<void>;
 }
@@ -143,4 +143,9 @@ export interface ArtistBackend {
 export interface Clock { now(): number; sleep(ms: number): Promise<void> }
 export const realClock: Clock;
 export class FakeClock implements Clock { advance(ms: number): void }
+
+// src/director/errorMessages.ts (imported by both helper/ and src/)
+export const ERROR_MESSAGES: Record<BackendErrorCode, string>;
 ```
+
+Conventions: `JournalEntry.t` = ms since piece start (active + paused wall time). `frameId` and `finalImageId` are the **full blob keys** (`piece/<id>/frame/<n>.jpg`, `piece/<id>/final.png`).

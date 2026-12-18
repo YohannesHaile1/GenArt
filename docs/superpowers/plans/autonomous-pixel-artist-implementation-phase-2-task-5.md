@@ -17,7 +17,7 @@
   - `swirl` · medium · `center: point` (50,50), `radius: 1..100` (30), `angle: -720..720` (120 deg).
   - `ripple` · medium · `wavelength: 1..50` (8), `amplitude: 0..10` (1.5), `angle: 0..360` (0).
   - `blur` · medium · `radius: 0.1..15` (1.5 units). Three box passes (≈Gaussian).
-  - `glow` · high · `threshold: 0..1` (0.6 luma), `radius: 0.5..20` (4), `intensity: 0..2` (0.8), `tint: color|null` (null). Bright-pass → blur (downsample ×2 when radiusPx > 8) → additive into layer; op default `blend` treated as `add` when the call leaves blend unset.
+  - `glow` · high · `threshold: 0..1` (0.6 luma), `radius: 0.5..20` (4), `intensity: 0..2` (0.8), `tint: color|null` (null). Bright-pass → blur (downsample ×2 when radiusPx > 8) → into layer; spec sets `defaultBlend: "add"`.
   - `smudge` · medium · `length: 0.5..15` (3 units), `flow: enum noise|direction` (noise), `direction: 0..360` (0), `strength` (0.6). Averages samples along a short path following the flow field.
   - `brush_texture` · high · `strokeLength: 0.5..10` (2 units), `density: 0..1` (0.5), `angleJitter: 0..180` (25), `angle: 0..360` (45). Draws short soft strokes whose color samples the underlying buffer.
 

@@ -5,7 +5,7 @@
 **Goal:** All helper logic that doesn't touch the SDK or the network, fully unit-tested.
 
 **Files:**
-- Create: `helper/sse.ts`, `helper/thoughtExtractor.ts`, `helper/origin.ts`, `helper/errors.ts`, `src/director/sseClient.ts` (browser-side reader)
+- Create: `helper/sse.ts`, `helper/thoughtExtractor.ts`, `helper/origin.ts`, `helper/errors.ts`, `src/director/errorMessages.ts`, `src/director/sseClient.ts` (browser-side reader)
 - Test: `tests/helper/sse.test.ts`, `tests/helper/thoughtExtractor.test.ts`, `tests/helper/origin.test.ts`, `tests/helper/errors.test.ts`
 
 **Interfaces:**
@@ -24,6 +24,7 @@
   export function isAllowedRequest(h: { origin?: string; host?: string }, port: number): boolean;
   // helper/errors.ts
   export function mapSdkError(e: unknown): { code: BackendErrorCode; message: string; resetsAt?: number };
+  // src/director/errorMessages.ts (imported by helper/errors.ts and by the browser)
   export const ERROR_MESSAGES: Record<BackendErrorCode, string>;
   ```
   `ThoughtExtractor` incrementally scans JSON text for the first top-level `"thought"` key and decodes its string value (handling `\"`, `\\`, `\n`, `\uXXXX` split across chunks), returning only new characters per push; after the closing quote `done` is true and further pushes return `""`.

@@ -5,7 +5,7 @@
 **Goal:** One engine implementation reachable two ways — in a Web Worker for the browser and in-process for Node tests — plus a canvas that shows it live.
 
 **Files:**
-- Create: `src/engine/core.ts`, `src/engine/worker.ts`, `src/engine/protocol.ts`, `src/director/engineClient.ts` (interface + `InProcessEngineClient`), `src/director/workerEngineClient.ts`, `src/ui/canvasView.ts`, `src/engine/encode.ts` (minimal: `createBrowserEncoder(): Encoder` with `bitmap` only; `jpeg`/`png` completed in P2-T7)
+- Create: `src/engine/core.ts`, `src/engine/worker.ts`, `src/engine/protocol.ts`, `src/director/engineClient.ts` (interface only), `src/director/inProcessEngineClient.ts`, `src/director/workerEngineClient.ts`, `src/ui/canvasView.ts`, `src/engine/encode.ts` (minimal: `createBrowserEncoder(): Encoder` with `bitmap` only; `jpeg`/`png` completed in P2-T7)
 - Modify: `src/ui/main.ts` (temporary demo: canvas + "Paint test" button + a counter button proving responsiveness)
 - Test: `tests/engine/core.test.ts`, `tests/director/inProcessEngineClient.test.ts`
 
@@ -20,9 +20,9 @@
 - [ ] **Step 2: Run** — Expected: FAIL.
 - [ ] **Step 3: Implement `EngineCore`** — holds buffer + `ScratchPool` + root rng; op lookup is a temporary local map `{ noise_test }` (replaced by the registry in P2-T1); per-op rng = `root.fork(round * 1000 + index + (call.seedOffset ?? 0))`; `summary()` returns a stub `CanvasSummary` with `meanLuma` computed and other fields zero/empty (real one in P2-T7); errors per op are caught into `OpResult` (`ms` measured with `performance.now()`).
 - [ ] **Step 4: Implement `InProcessEngineClient`** over `EngineCore`.
-- [ ] **Step 5: Implement `worker.ts` + `WorkerEngineClient`** — worker owns one `EngineCore` and a browser `Encoder`; after each op it posts `{kind:"frame", bitmap}` with the bitmap in the transfer list; client maps request ids to promises and forwards frames to `onFrame` listeners.
+- [ ] **Step 5: Implement `worker.ts` + `WorkerEngineClient`** — worker scope typed locally (`const ctx = self as unknown as { postMessage(m: unknown, t?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null }`); worker owns one `EngineCore` whose `onFrame` **synchronously** calls `encoder.bitmap(buf)` and posts `{kind:"frame", bitmap}` with the bitmap in the transfer list (so frames go out per op during a synchronous `runOps`); client maps request ids to promises and forwards frames to `onFrame` listeners.
 - [ ] **Step 6: Implement `createCanvasView`** — canvas width/height = cssSize × devicePixelRatio, `imageSmoothingQuality = "high"`; `draw` coalesces via `requestAnimationFrame` (only the latest bitmap drawn; superseded bitmaps `close()`d).
-- [ ] **Step 7: Demo in `main.ts`** — "Paint test" runs 20 `noise_test` rounds through `WorkerEngineClient`; a counter button increments on click.
+- [ ] **Step 7: Demo in `main.ts`** — "Paint test" runs 20 `noise_test` rounds through `WorkerEngineClient`; a counter button increments on click. (P2-T1 removes `noise_test`; it must switch this demo to `fill` with random colors.)
 - [ ] **Step 8: Run** `npm test && npm run typecheck` — Expected: PASS.
 - [ ] **Step 9: Manual check** `npm run studio` → click Paint test: canvas animates noise; counter button responds during painting. Record result in the commit message body.
 - [ ] **Step 10: Commit** `feat(engine): engine core with worker and in-process clients, live canvas`
