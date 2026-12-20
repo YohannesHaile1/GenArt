@@ -10,7 +10,7 @@ export const skyGradient: OperationSpec<{ stops: Stop[]; angle: number; dither: 
   family: "structure",
   summary: "Fill with a multi-stop OKLab gradient at an angle (0 = top to bottom), lightly dithered.",
   params: {
-    stops: { type: "stops", default: [{ color: "#0b1030", t: 0 }, { color: "#7a2b8f", t: 1 }], minItems: 2, maxItems: 6, desc: "2-6 gradient stops {t 0..1, color}" },
+    stops: { type: "stops", default: [{ color: "#0b1030", pos: 0 }, { color: "#7a2b8f", pos: 100 }], minItems: 2, maxItems: 6, desc: "2-6 gradient stops {pos 0..100, color}" },
     angle: { type: "number", default: 0, min: 0, max: 360, desc: "gradient direction in degrees; 0 = top to bottom, 90 = left to right" },
     dither: { type: "number", default: 0.3, min: 0, max: 1, desc: "dither strength to prevent banding" },
   },

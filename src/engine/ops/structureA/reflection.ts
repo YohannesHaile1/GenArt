@@ -30,7 +30,7 @@ export const reflection: OperationSpec<{ waterline: number; ripple: number; fade
       const mrow = ym * w * 4;
       for (let x = 0; x < w; x++) {
         const i = row + x * 4;
-        const off = maxOff > 0 ? ctx.noise.noise(x * 0.12, y * 0.45) * maxOff : 0;
+        const off = maxOff > 0 ? ctx.noise.noise(((x + 0.5) / w) * 100 * 0.08, ((y + 0.5) / h) * 100 * 0.3) * maxOff : 0;
         const fx = Math.min(w - 1, Math.max(0, x + off));
         const x0 = Math.floor(fx), x1 = Math.min(w - 1, x0 + 1), f = fx - x0;
         const a = mrow + x0 * 4, b = mrow + x1 * 4;

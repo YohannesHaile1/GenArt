@@ -17,10 +17,11 @@ export const depthFade: OperationSpec<{ from: number; to: number; color: LinearC
   run(ctx, p) {
     const { w, h, layer } = ctx;
     const src = ctx.buf.data;
-    const span = Math.max(1e-3, p.to - p.from);
+    const lo = Math.min(p.from, p.to);
+    const span = Math.max(5, Math.max(p.from, p.to) - lo);
     const [fr, fg, fb] = p.color;
     for (let y = 0; y < h; y++) {
-      const wt = p.strength * smooth(((y + 0.5) / h * 100 - p.from) / span);
+      const wt = p.strength * smooth(((y + 0.5) / h * 100 - lo) / span);
       const row = y * w * 4;
       for (let x = 0; x < w; x++) {
         const i = row + x * 4;

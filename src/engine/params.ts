@@ -112,13 +112,13 @@ function coerce(key: string, def: ParamDef, v: unknown, palette: readonly (Linea
       }
       const out: { t: number; color: LinearColor }[] = [];
       for (const it of items) {
-        const t = isObj(it) ? coerceNumber(it.t) : undefined;
+        const pos = isObj(it) ? coerceNumber(it.pos) : undefined;
         const c = isObj(it) ? resolveColor(it.color, palette) : undefined;
-        if (t === undefined || !c) {
+        if (pos === undefined || !c) {
           warn(`${key}: dropped invalid stop`);
           continue;
         }
-        out.push({ t: clamp(t, 0, 1), color: c });
+        out.push({ t: clamp(pos, 0, 100) / 100, color: c });
       }
       if (def.minItems !== undefined && out.length < def.minItems) return undefined;
       out.sort((a, b) => a.t - b.t);
@@ -135,8 +135,8 @@ function resolveDefault(def: ParamDef, palette: readonly (LinearColor | undefine
   if (def.type === "stops" && Array.isArray(def.default)) {
     return def.default.flatMap((s: unknown) => {
       const c = isObj(s) ? resolveColor(s.color, palette) : undefined;
-      const t = isObj(s) ? coerceNumber(s.t) : undefined;
-      return c && t !== undefined ? [{ t, color: c }] : [];
+      const pos = isObj(s) ? coerceNumber(s.pos) : undefined;
+      return c && pos !== undefined ? [{ t: clamp(pos, 0, 100) / 100, color: c }] : [];
     });
   }
   return typeof def.default === "object" && def.default !== null ? structuredClone(def.default) : def.default;

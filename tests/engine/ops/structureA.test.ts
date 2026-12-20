@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "../../../src/engine/ops";
-import { runOp, meanRegion } from "../opHarness";
+import { runOp, meanRegion, hashBuf } from "../opHarness";
 import { clearBuffer, type PixelBuffer } from "../../../src/engine/buffer";
 import { hexToLinear } from "../../../src/shared/color";
 
@@ -22,7 +22,7 @@ describe("sky_gradient", () => {
     near(px(buf, 5, 0, 0), px(buf, 5, S - 1, 0), 0.02);
   });
   it("is monotonic row to row without dither", () => {
-    const { buf } = runOp("sky_gradient", { dither: 0, stops: [{ t: 0, color: "#000000" }, { t: 1, color: "#ffffff" }] }, { size: S });
+    const { buf } = runOp("sky_gradient", { dither: 0, stops: [{ pos: 0, color: "#000000" }, { pos: 100, color: "#ffffff" }] }, { size: S });
     for (let y = 1; y < S; y++) expect(px(buf, 3, y)).toBeGreaterThan(px(buf, 3, y - 1));
   });
 });
@@ -52,6 +52,21 @@ describe("terrain_layer", () => {
     let frac = 0;
     for (let x = 0; x < S; x++) for (let y = 0; y < S; y++) { const v = px(buf, x, y); if (v > 0.01 && v < 0.99) frac++; }
     expect(frac).toBeGreaterThan(0);
+  });
+});
+
+describe("terrain_layer gradient", () => {
+  it("keeps sky untouched and shades from colorTop at the ridge to colorBottom", () => {
+    const { buf } = runOp("terrain_layer", { colorTop: "#ff0000", colorBottom: "#0000ff", edgeSoftness: 0 }, { size: S, init: black });
+    for (const x of [5, 20, 40, 60]) {
+      let ridge = -1;
+      for (let y = 0; y < S; y++) { if (px(buf, x, y, 0) + px(buf, x, y, 2) > 0) { ridge = y; break; } }
+      expect(ridge).toBeGreaterThan(Math.floor(S * 0.3));
+      for (let y = 0; y < ridge; y++) expect(px(buf, x, y, 0) + px(buf, x, y, 1) + px(buf, x, y, 2)).toBe(0);
+      const ry = Math.min(S - 1, ridge + 1);
+      expect(px(buf, x, ry, 0) - px(buf, x, ry, 2)).toBeGreaterThan(px(buf, x, S - 1, 0) - px(buf, x, S - 1, 2));
+      expect(px(buf, x, S - 1, 2)).toBeGreaterThan(px(buf, x, S - 1, 0));
+    }
   });
 });
 
@@ -111,5 +126,36 @@ describe("reflection", () => {
     const { buf } = runOp("reflection", { waterline: 50 }, { size: S, init: split });
     expect(meanRegion(buf, 0, 36, S, 42)[0]).toBeGreaterThan(0.1);
     expect(meanRegion(buf, 0, 0, S, 28)[0]).toBeGreaterThan(0.99);
+  });
+});
+
+describe("reflection size independence", () => {
+  it("looks the same at 64 and 128 for matching canvas-unit positions", () => {
+    const grad = (b: PixelBuffer): void => { for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) { const i = (y * b.width + x) * 4; const v = y < b.height / 2 ? x / b.width : 0; b.data[i] = v; b.data[i + 1] = v; b.data[i + 2] = v; b.data[i + 3] = 1; } };
+    const diff = (ripple: number): number => {
+      const a = runOp("reflection", { waterline: 50, ripple, fade: 0 }, { size: 64, init: grad }).buf;
+      const b = runOp("reflection", { waterline: 50, ripple, fade: 0 }, { size: 128, init: grad }).buf;
+      let sum = 0, n = 0;
+      // Compare each 64px pixel against the mean of the 2x2 block it covers at 128.
+      for (let y = 34; y < 56; y++) for (let x = 6; x < 58; x++) {
+        const m = (px(b, 2 * x, 2 * y) + px(b, 2 * x + 1, 2 * y) + px(b, 2 * x, 2 * y + 1) + px(b, 2 * x + 1, 2 * y + 1)) / 4;
+        sum += Math.abs(px(a, x, y) - m);
+        n++;
+      }
+      return sum / n;
+    };
+    // Discretisation alone (no ripple) sets the floor; ripple must not add size-dependent error beyond it.
+    expect(diff(1)).toBeLessThan(diff(0) + 0.004);
+  });
+});
+
+describe("depth_fade reversed range", () => {
+  it("swaps reversed from/to and never makes a hard edge", () => {
+    const red = (b: PixelBuffer): void => clearBuffer(b, [1, 0, 0], 1);
+    expect(hashBuf(runOp("depth_fade", { from: 90, to: 30 }, { size: S, init: red }).buf)).toBe(hashBuf(runOp("depth_fade", { from: 30, to: 90 }, { size: S, init: red }).buf));
+    const { buf } = runOp("depth_fade", { from: 50, to: 50, strength: 1, color: "#0000ff" }, { size: S, init: red });
+    let maxStep = 0;
+    for (let y = 1; y < S; y++) maxStep = Math.max(maxStep, Math.abs(px(buf, 3, y, 2) - px(buf, 3, y - 1, 2)));
+    expect(maxStep).toBeLessThan(0.5);
   });
 });
