@@ -6,13 +6,13 @@ import type {
 export interface ValidationCtx { opNames: ReadonlySet<string>; techniques: readonly TechniqueDef[] }
 export interface ValidatedTurn { turn: ArtistTurn; skipped: string[] }
 
-const MAX_OPS = 8;
-const MAX_THOUGHT = 240;
+export const MAX_OPS = 8;
+export const MAX_THOUGHT = 240;
 const MAX_REASON = 160;
 const MAX_VERDICT_REASON = 240;
-const MAX_STEPS = 8;
-const MAX_DEFINE = 4;
-const MAX_DEPTH = 3;
+export const MAX_STEPS = 8;
+export const MAX_DEFINE = 4;
+export const MAX_DEPTH = 3;
 const COORD_MIN = -10;
 const COORD_MAX = 110;
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;

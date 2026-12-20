@@ -43,6 +43,19 @@ describe("buildSystemPrompt", () => {
     expect(s).toContain("A viewer must be able to understand what the piece depicts. Surreal and strange are welcome; pure abstraction is not.");
     for (const st of ["interpret", "compose", "experiment", "evolve", "refine", "changeDirection", "freshStart", "FINAL ROUND", "finish", "$region", "relative", "defineTechniques", "technique:"]) expect(s).toContain(st);
   });
+  it("pins param conventions and limits", () => {
+    const s = sys();
+    for (const t of ["gradientTo", "total transition width", "colors[] with 0 or 1 entries", "stops[] list of {color,pos} with pos 0–100", "point {x,y}", "rect {x,y,w,h}", "plain colors", "opacity", "requestLook costs usage"]) expect(s).toContain(t);
+    for (const t of ["3–40 points", "steps (≤8)", "depth ≤3", "≤16 expanded ops", "≤4 defineTechniques", "≤24 techniques", "≤1500 chars"]) expect(s).toContain(t);
+  });
+  it("no colour-list param is labelled stops", () => {
+    for (const o of listOps()) for (const [k, d] of Object.entries(o.params)) {
+      const line = catalogLine(o).split(" | ")[1]?.split("; ").find((x) => x.startsWith(`${k}: `)) ?? "";
+      if (d.type === "colors") expect(line, o.name).toMatch(/: colors\[\]/);
+      if (d.type === "stops") expect(line, o.name).toMatch(/: stops\[\]/);
+    }
+    expect(catalogLine(getOp("palette_map")!)).not.toMatch(/: stops\b(?!\[)/);
+  });
   it("is compact", () => { expect(sys().length / 4).toBeLessThan(6000); });
 });
 

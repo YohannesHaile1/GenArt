@@ -1,5 +1,13 @@
 import type { Color, MemorySnapshot, OpCall, OpResult, Stage, TechniqueDef } from "../shared/types";
 import type { OperationSpec, ParamDef } from "../engine/registry";
+import { MAX_DEFINE, MAX_DEPTH, MAX_OPS, MAX_STEPS, MAX_THOUGHT } from "./validate";
+import { MAX_HIGH_COST_PER_ROUND } from "../engine/techniques";
+
+/** Limits stated in the prompt (also for P4-T3/T4). Not otherwise defined as constants. */
+export const MAX_EXPANDED_OPS = 16;
+export const MAX_POLYGON_POINTS = 40;
+export const MAX_TECHNIQUES = 24;
+export const MAX_NOTES_CHARS = 1500;
 
 const fmtNum = (n: number): string => String(n);
 
@@ -10,8 +18,11 @@ function fmtDefault(d: ParamDef): string {
   return "";
 }
 
+/** Distinct label per param kind (never the param name), so lists of colors never read as stops. */
+const KIND_LABEL: Record<string, string> = { points: "points[]", colors: "colors[]", stops: "stops[]" };
+
 function fmtParam(key: string, d: ParamDef): string {
-  let t: string = d.type;
+  let t: string = KIND_LABEL[d.type] ?? d.type;
   if (d.type === "enum" && d.enum) t = d.enum.join("|");
   const lo = d.min;
   const hi = d.max;
@@ -44,16 +55,17 @@ Time, rounds and token usage are reported every round. Use requestLook to see th
 
 const RULES = `# Rules for every reply
 Reply with exactly one JSON object matching the schema, nothing else.
-- thought: at most 2 sentences (≤240 chars), about what you see and intend.
-- at most 8 ops per reply, at most 3 high-cost ops. Prefer a few strong moves.
+- thought: at most 2 sentences (≤${MAX_THOUGHT} chars), about what you see and intend.
+- at most ${MAX_OPS} ops per reply, at most ${MAX_HIGH_COST_PER_ROUND} high-cost ops. Prefer a few strong moves.
+- each op may also set opacity (0–1), blend and seedOffset. requestLook costs usage, so use it sparingly.
 - colors are #rrggbb or p0–p7 (your palette, set with palette, 2–8 colors).`;
 
 const COORDS = `# Coordinates
-All coordinates and sizes are canvas units, integers 0–100, origin top-left. Every op takes a region: all | rect | ellipse | polygon, each with optional feather (total transition width in canvas units). Outline a subject as a freeform shape of 8–24 points, clockwise.
-Param conventions: stops are {color, pos} with pos 0–100; shape uses gradient (bool) plus gradientTo (color); optional colors (e.g. shadeColor, tipColor) are a list of 0 or 1 colors, [] means none; numeric enums may be numbers or strings. Op line format: name (family, cost): summary | param: type min–max =default.`;
+All coordinates and sizes are canvas units 0–100, origin top-left. Every op takes a region: all | rect | ellipse | polygon (3–${MAX_POLYGON_POINTS} points), each with optional feather (total transition width in canvas units). Outline a subject as a freeform shape of 8–24 points, clockwise.
+Param types: point {x,y}; points[] list of points; rect {x,y,w,h}; colors[] list like ["#rrggbb","p0"] (plain colors, no pos); stops[] list of {color,pos} with pos 0–100. Optional colors (shadeColor, tipColor) are colors[] with 0 or 1 entries, [] means none. shape uses gradient (bool) plus gradientTo (color). Numeric enums may be numbers or strings. Op line: name (family, cost): summary | param: type min–max ≤maxItems =default.`;
 
 const TECH = `# Your techniques
-Define reusable multi-step techniques with defineTechniques: {name (kebab-case), description, params (names), steps (≤8)}. In steps, any param value may be "$param" placeholder; a step region may be "$region" (the caller's region) or {relative: rect} (rect within the caller's region bounds, 0–100). Use one as op "technique:<name>" with its params. Retire with retireTechniques. Definitions are usable from the next round.`;
+Define reusable multi-step techniques with defineTechniques: {name (kebab-case), description, params (names), steps (≤${MAX_STEPS})}. In steps, any param value may be "$param" placeholder; a step region may be "$region" (the caller's region) or {relative: rect} (rect within the caller's region bounds, 0–100). Use one as op "technique:<name>" with its params. Retire with retireTechniques. Limits: ≤${MAX_DEFINE} defineTechniques per reply, nesting depth ≤${MAX_DEPTH}, ≤${MAX_EXPANDED_OPS} expanded ops per use, library ≤${MAX_TECHNIQUES} techniques. Definitions are usable from the next round.`;
 
 const group = (ops: OperationSpec[], family: OperationSpec["family"], title: string): string => {
   const lines = ops.filter((o) => o.family === family).map(catalogLine);
@@ -73,7 +85,7 @@ export function buildSystemPrompt(i: { prompt: string; memory: MemorySnapshot; o
     COORDS,
     `# Your operations\n${group(i.ops, "structure", "Structure")}\n${group(i.ops, "expression", "Expression")}`,
     `${TECH}\nCurrent library:\n${lib}`,
-    `# Notes to yourself from past pieces\n${notes}\nYou have painted ${n} ${n === 1 ? "piece" : "pieces"}.`,
+    `# Notes to yourself from past pieces (kept to ≤${MAX_NOTES_CHARS} chars)\n${notes}\nYou have painted ${n} ${n === 1 ? "piece" : "pieces"}.`,
     `# The request\n<request>\n${i.prompt}\n</request>`,
   ].join("\n\n");
 }
