@@ -91,6 +91,24 @@ describe("validateParams", () => {
     expect(r.params.m).toBe("a");
     expect(r.warnings.length).toBe(1);
   });
+  it("coerces finite numeric enum values to their string form", () => {
+    const s: ParamSchema = { angle: { type: "enum", enum: ["0", "90", "180", "270"], default: "0", desc: "a" } };
+    const r = validateParams(s, { angle: 90 }, palette);
+    expect(r.params.angle).toBe("90");
+    expect(r.warnings).toEqual([]);
+  });
+  it("falls back to default with a warning for numeric enum values not in the list", () => {
+    const s: ParamSchema = { angle: { type: "enum", enum: ["0", "90", "180", "270"], default: "0", desc: "a" } };
+    const r = validateParams(s, { angle: 45 }, palette);
+    expect(r.params.angle).toBe("0");
+    expect(r.warnings.length).toBe(1);
+  });
+  it("falls back to default for non-number, non-string enum values", () => {
+    const s: ParamSchema = { angle: { type: "enum", enum: ["0", "90", "180", "270"], default: "0", desc: "a" } };
+    const r = validateParams(s, { angle: {} }, palette);
+    expect(r.params.angle).toBe("0");
+    expect(r.warnings.length).toBe(1);
+  });
   it("validates bool, stops and colors", () => {
     const s: ParamSchema = {
       b: { type: "bool", default: false, desc: "b" },
