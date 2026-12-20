@@ -5,16 +5,19 @@ import { hexToLinear, type LinearColor } from "../shared/color";
 import { executeCall } from "./execute";
 import { getOp } from "./registry";
 import { expandCall, MAX_HIGH_COST_PER_ROUND } from "./techniques";
+import { summarize } from "./analysis";
 import { coerceNumber } from "./params";
 import { clearBuffer, createBuffer, ScratchPool, type PixelBuffer } from "./buffer";
 
 export interface RunOpsRequest { round: number; calls: OpCall[]; palette: Color[]; techniques: TechniqueDef[] }
+export interface SummaryResult { summary: CanvasSummary; hasBaseline: boolean }
 export interface RunOpsResult { results: OpResult[]; summary: CanvasSummary }
 
 export class EngineCore {
   readonly buf: PixelBuffer;
   private readonly pool: ScratchPool;
   private readonly root: Rng;
+  private prev64: Float32Array | null = null;
   private readonly onFrame: ((buf: PixelBuffer) => void) | undefined;
 
   constructor(opts: { size: 256 | 512; seed: number; onFrame?: (buf: PixelBuffer) => void }) {
@@ -111,16 +114,25 @@ export class EngineCore {
     return { results, summary: this.summary() };
   }
 
-  /** Stub summary; the real analysis lands in P2-T7. */
-  summary(): CanvasSummary {
-    const d = this.buf.data;
-    let sum = 0;
-    const n = d.length / 4;
-    for (let i = 0; i < d.length; i += 4) {
-      sum += 0.2126 * (d[i] as number) + 0.7152 * (d[i + 1] as number) + 0.0722 * (d[i + 2] as number);
-    }
-    return { meanLuma: n ? sum / n : 0, contrast: 0, dominant: [], grid: [], emptiness: 0, changedSinceLast: 0 };
+  /**
+   * Baseline API (choice a): `changedSinceLast` is measured against the baseline captured at the
+   * last summary({ markLook: true }). Plain summary() never moves the baseline, so extra or
+   * worker-driven summaries cannot reset "since the last look". Use hasBaseline() to know whether
+   * `changed` is meaningful (pass it to describe()).
+   */
+  summary(opts?: { markLook?: boolean }): CanvasSummary {
+    const { summary, cur64 } = summarize(this.buf, this.prev64);
+    if (opts?.markLook === true) this.prev64 = cur64;
+    return summary;
   }
+
+  /** Client-facing form: hasBaseline reflects the state BEFORE this call's markLook advances it. */
+  summaryWithBaseline(opts?: { markLook?: boolean }): SummaryResult {
+    const hasBaseline = this.prev64 !== null;
+    return { summary: this.summary(opts), hasBaseline };
+  }
+
+  hasBaseline(): boolean { return this.prev64 !== null; }
 
   fresh(color: Color): void {
     clearBuffer(this.buf, hexToLinear(color), 1);

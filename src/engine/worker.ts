@@ -31,7 +31,7 @@ async function handle(m: EngineRequest): Promise<unknown> {
     case "runOps": return need().runOps(m.req);
     case "snapshot": return m.format === "jpeg" ? encoder.jpeg(need().buf, m.size, m.quality ?? 0.8) : encoder.png(need().buf, m.size);
     case "exportPng": return encoder.png(need().buf, m.size);
-    case "summary": return need().summary();
+    case "summary": return need().summaryWithBaseline(m.markLook === true ? { markLook: true } : undefined);
     case "fresh": need().fresh(m.color); return undefined;
     case "dispose": core = null; return undefined;
   }
