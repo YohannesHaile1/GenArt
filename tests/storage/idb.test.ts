@@ -67,4 +67,18 @@ describe("idb", () => {
     await expect(db.put("settings", "k", 1)).rejects.toBeInstanceOf(QuotaError);
     db.close();
   });
+
+  it("surfaces QuotaExceededError from the request-error path as QuotaError", async () => {
+    const db = await openDb(name());
+    await db.put("settings", "k", 1);
+    const origAdd = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, v: unknown, key?: IDBValidKey) {
+      // duplicate-key add yields an async request error; make it look like a quota failure
+      const req = origAdd.call(this, v, key);
+      Object.defineProperty(req, "error", { get: () => new DOMException("q", "QuotaExceededError"), set: () => {} });
+      return req;
+    });
+    await expect(db.put("settings", "k", 2)).rejects.toBeInstanceOf(QuotaError);
+    db.close();
+  });
 });
