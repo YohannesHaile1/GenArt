@@ -51,3 +51,25 @@ describe("mapSdkError", () => {
     expect(mapSdkError({ message: "rate limit" }).code).toBe("usage_limit");
   });
 });
+
+describe("mapSdkError fixes", () => {
+  it("keeps detail incl. status, truncated", () => {
+    const r = mapSdkError(Object.assign(new Error("boom happened"), { status: 500 }));
+    expect(r.message).toBe(ERROR_MESSAGES.internal);
+    expect(r.detail).toBe("boom happened (status 500)");
+    expect(mapSdkError(new Error("x".repeat(1000))).detail?.length).toBe(300);
+    expect(mapSdkError(null).detail).toBeUndefined();
+  });
+  it("status 401 / 429", () => {
+    expect(mapSdkError({ status: 401, message: "nope" }).code).toBe("not_logged_in");
+    expect(mapSdkError({ status: 429, message: "slow down" }).code).toBe("usage_limit");
+  });
+  it("author is not auth; 14290 is not 429", () => {
+    expect(mapSdkError(new Error("author failed")).code).toBe("internal");
+    expect(mapSdkError(new Error("code 14290")).code).toBe("internal");
+  });
+  it("unparsable or implausible reset leaves resetsAt undefined", () => {
+    expect(mapSdkError(new Error("Usage limit reached. Resets at soon")).resetsAt).toBeUndefined();
+    expect(mapSdkError(new Error("Usage limit reached. resets 5")).resetsAt).toBeUndefined();
+  });
+});
