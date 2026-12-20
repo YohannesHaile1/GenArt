@@ -6,7 +6,7 @@ export type EngineRequest = { id: number } & (
   | { kind: "runOps"; req: RunOpsRequest }
   | { kind: "snapshot"; size: number; format: "jpeg" | "png"; quality?: number }
   | { kind: "exportPng"; size: number }
-  | { kind: "summary" }
+  | { kind: "summary"; markLook?: boolean }
   | { kind: "fresh"; color: Color }
   | { kind: "dispose" }
 );
