@@ -154,4 +154,45 @@ describe("IdbPieceStore", () => {
     expect(list[0]!.id).toBe("p49");
     db.close();
   });
+
+  it("recovery finds in_progress pieces when meta write failed, and repairs meta", async () => {
+    const db = await openDb(name());
+    const failMeta: Db = {
+      ...db,
+      put: (store, key, value) => (store === "pieceMeta" ? Promise.reject(new Error("meta fail")) : db.put(store, key, value)),
+    };
+    await expect(new IdbPieceStore(failMeta).create(rec("a", 1))).rejects.toThrow("meta fail");
+    const s = new IdbPieceStore(db);
+    expect(await s.list()).toHaveLength(0);
+    expect(await s.recoverInterrupted()).toBe(1);
+    expect((await s.get("a"))?.endedBy).toBe("error");
+    expect((await s.list())[0]?.endedBy).toBe("error");
+    db.close();
+  });
+
+  it("failure mid-delete leaves no ghost list entry", async () => {
+    const db = await openDb(name());
+    const s = new IdbPieceStore(db);
+    await s.create(rec("a", 1));
+    await s.putBlob("piece/a/f1", new Blob(["1"]));
+    const failing: Db = {
+      ...db,
+      delete: (store, key) => (store === "pieces" ? Promise.reject(new Error("boom")) : db.delete(store, key)),
+    };
+    await expect(new IdbPieceStore(failing).delete("a")).rejects.toThrow("boom");
+    expect(await s.list()).toHaveLength(0);
+    db.close();
+  });
+
+  it("finalize keeps a longer stored journal", async () => {
+    const db = await openDb(name());
+    const s = new IdbPieceStore(db);
+    await s.create(rec("a", 1));
+    await s.appendJournal("a", [thought(1), thought(2), thought(3)]);
+    await s.finalize(rec("a", 1, { endedBy: "artist", journal: [thought(1)] }));
+    const got = (await s.get("a"))!;
+    expect(got.endedBy).toBe("artist");
+    expect(got.journal).toHaveLength(3);
+    db.close();
+  });
 });
