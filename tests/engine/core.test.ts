@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EngineCore } from "../../src/engine/core";
 import { hexToLinear } from "../../src/shared/color";
 import type { RunOpsRequest } from "../../src/engine/core";
+import { registerOp } from "../../src/engine/registry";
+import type { OpCall, TechniqueDef } from "../../src/shared/types";
 
 const req = (op: string): RunOpsRequest => ({ round: 1, calls: [{ op, params: { color: "#336699" } }], palette: [], techniques: [] });
 const hash = (d: Float32Array): number => { let s = 0; for (let i = 0; i < d.length; i++) s += d[i] as number; return Math.round(s * 1000); };
@@ -95,5 +97,39 @@ describe("EngineCore", () => {
       expect(v).toBeLessThanOrEqual(1);
     }
     expect(c.runOps({ round: 2, calls: "nope" as never, palette: null as never, techniques: [] }).results).toEqual([]);
+  });
+});
+
+describe("techniques and high-cost cap", () => {
+  const HIGH = "test_high_cost";
+  registerOp({ name: HIGH, family: "expression", summary: "t", params: {}, cost: "high", mode: "paint", run() {} });
+  const lib: TechniqueDef[] = [{ name: "twin", description: "d", params: [], steps: [{ op: HIGH, params: {} }, { op: HIGH, params: {} }] }];
+  const highCall: OpCall = { op: HIGH, params: {} };
+
+  it("defers high-cost ops beyond 3 per round", () => {
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r = c.runOps({ round: 1, calls: Array.from({ length: 5 }, () => highCall), palette: [], techniques: [] });
+    expect(r.results.map((x) => x.ok)).toEqual([true, true, true, false, false]);
+    expect(r.results[3]?.error).toBe("deferred: too many high-cost ops this round");
+    expect(r.results.map((x) => x.index)).toEqual([0, 1, 2, 3, 4]);
+  });
+  it("counts expanded high ops and maps one result per original call", () => {
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r = c.runOps({
+      round: 1,
+      calls: [{ op: "technique:twin", params: {} }, { op: "technique:twin", params: {} }, { op: "fill", params: {} }],
+      palette: [], techniques: lib,
+    });
+    expect(r.results).toHaveLength(3);
+    expect(r.results[0]).toMatchObject({ index: 0, ok: true });
+    expect(r.results[1]?.ok).toBe(false);
+    expect(r.results[1]?.error).toBe("technique:twin: deferred: too many high-cost ops this round");
+    expect(r.results[2]).toMatchObject({ index: 2, ok: true });
+  });
+  it("reports unknown techniques per call", () => {
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r = c.runOps({ round: 1, calls: [{ op: "technique:nope", params: {} }, { op: "fill", params: {} }], palette: [], techniques: [] });
+    expect(r.results[0]?.error).toBe("technique:nope: unknown technique: nope");
+    expect(r.results[1]?.ok).toBe(true);
   });
 });
