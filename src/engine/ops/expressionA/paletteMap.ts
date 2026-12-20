@@ -16,7 +16,10 @@ export const paletteMap: OperationSpec<{ stops: LinearColor[]; strength: number 
   cost: "low",
   mode: "filter",
   run(ctx, p) {
-    const labs = p.stops.map((c) => linearToOklab(c));
+    let stops = p.stops;
+    if (stops.length === 0) stops = [[0, 0, 0], [1, 1, 1]];
+    else if (stops.length === 1) stops = [stops[0]!, stops[0]!];
+    const labs = stops.map((c) => linearToOklab(c));
     const n = labs.length;
     const lut = new Float32Array(LUT_N * 3);
     for (let k = 0; k < LUT_N; k++) {
