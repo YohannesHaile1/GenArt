@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import { fmtTime, fmtPct, fmtTokens, describeRegion } from "../../src/ui/format";
 import type { Region } from "../../src/shared/types";

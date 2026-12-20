@@ -38,6 +38,7 @@ h2 { font-size: 1rem; color: var(--text); }
 .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .status-dot.ok { background: var(--ok); box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 60%, transparent); }
 .status-dot.warn { background: var(--warn); }
+.status-dot.idle { background: var(--muted); }
 .status-dot.bad { background: var(--bad); }
 
 .view { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1.75rem 1.5rem 3rem; }

@@ -6,6 +6,10 @@ export type Route =
   | { name: "settings" };
 
 export function parseRoute(hash: string): Route {
+  try { return parseRouteUnsafe(hash); } catch { return { name: "studio" }; }
+}
+
+function parseRouteUnsafe(hash: string): Route {
   const raw = hash.replace(/^#\/?/, "");
   const [path = "", query = ""] = raw.split("?");
   const parts = path.split("/").filter(Boolean);
@@ -18,7 +22,8 @@ export function parseRoute(hash: string): Route {
       return id ? { name: "piece", id: decodeURIComponent(id) } : { name: "studio" };
     }
     case "studio": {
-      const rerun = new URLSearchParams(query).get("rerun");
+      const m = /(?:^|&)rerun=([^&]*)/.exec(query);
+      const rerun = m?.[1] ? decodeURIComponent(m[1]) : null;
       return rerun ? { name: "studio", rerun } : { name: "studio" };
     }
     default: return { name: "studio" };
