@@ -1,40 +1,53 @@
-import { WorkerEngineClient } from "../director/workerEngineClient";
-import { createRng } from "../shared/rng";
-import { createCanvasView } from "./canvasView";
+import type { ArtistBackend, HealthStatus } from "../director/backend";
+import { DEFAULT_SETTINGS, type GenerationSettings } from "../shared/types";
+import { h } from "./dom";
+import { startRouter, type Route } from "./router";
+import { renderSettings, type SettingsDeps } from "./settingsView";
+import { mountShell } from "./shell";
 
-// Temporary demo: paints random flat fills with seeded colors.
+// Interim wiring until AppServices (P5-T3) exists: health from the helper, settings in localStorage.
+const backend: Pick<ArtistBackend, "health"> = {
+  async health(): Promise<HealthStatus> {
+    try {
+      const res = await fetch("/api/health");
+      if (!res.ok) throw new Error(String(res.status));
+      return (await res.json()) as HealthStatus;
+    } catch {
+      return { ok: false, loggedIn: false, authMode: "unknown", models: [] };
+    }
+  },
+};
+
+const SETTINGS_KEY = "pixel-artist.settings";
+const settings: SettingsDeps["settings"] = {
+  async load() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return { ...DEFAULT_SETTINGS, seed: 0, ...(raw ? (JSON.parse(raw) as Partial<GenerationSettings>) : {}) };
+    } catch {
+      return { ...DEFAULT_SETTINGS, seed: 0 };
+    }
+  },
+  async save(s) {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  },
+};
+
+function placeholder(title: string, note: string): HTMLElement {
+  return h("div", {}, h("h1", { class: "view-title" }, title), h("p", { class: "placeholder" }, note));
+}
+
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
-  app.innerHTML = "<h1>Pixel Artist</h1>";
-  const stage = document.createElement("div");
-  app.appendChild(stage);
-  const view = createCanvasView(stage, 256);
-
-  const engine = new WorkerEngineClient();
-  engine.onFrame((bmp) => { if (bmp) view.draw(bmp); });
-  const ready = engine.init({ size: 256, seed: 42 });
-
-  const rng = createRng(42);
-  const paint = document.createElement("button");
-  paint.textContent = "Paint test";
-  paint.addEventListener("click", () => {
-    paint.disabled = true;
-    void (async () => {
-      await ready;
-      const hex = (): string => `#${Math.floor(rng.next() * 0x1000000).toString(16).padStart(6, "0")}`;
-      for (let round = 1; round <= 20; round++) {
-        const x = rng.int(0, 60), y = rng.int(0, 60);
-        const region = { kind: "ellipse" as const, rect: { x, y, w: rng.int(20, 40), h: rng.int(20, 40) }, feather: 8 };
-        await engine.runOps({ round, calls: [{ op: "fill", region, params: { color: hex() } }], palette: [], techniques: [] });
-      }
-      paint.disabled = false;
-    })();
+  const shell = mountShell(app, backend);
+  startRouter((route: Route) => {
+    shell.setActive(route);
+    switch (route.name) {
+      case "settings": renderSettings(shell.main, { settings, backend }); break;
+      case "studio": shell.main.replaceChildren(placeholder("Studio", "Coming in P6-T2.")); break;
+      case "gallery": shell.main.replaceChildren(placeholder("Gallery", "Coming in P6-T4.")); break;
+      case "piece": shell.main.replaceChildren(placeholder("Piece", "Coming in P6-T4.")); break;
+      case "memory": shell.main.replaceChildren(placeholder("Memory", "Coming in P6-T4.")); break;
+    }
   });
-
-  let count = 0;
-  const counter = document.createElement("button");
-  counter.textContent = "Clicks: 0";
-  counter.addEventListener("click", () => { counter.textContent = `Clicks: ${++count}`; });
-
-  app.append(paint, counter);
 }
