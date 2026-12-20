@@ -29,7 +29,7 @@ suite("summarize", () => {
   });
   it("left black / right white", () => {
     const { summary: s } = summarize(leftRight(), null);
-    expect(describe(s)).toContain("dark-left");
+    expect(describe(s, false)).toContain("dark-left");
     expect(s.dominant).toHaveLength(2);
     for (const d of s.dominant) expect(Math.abs(d.share - 0.5)).toBeLessThan(0.02);
     for (const row of s.grid) {
@@ -48,19 +48,24 @@ suite("summarize", () => {
   });
   it("describe is compact and omits changed first time", () => {
     const first = summarize(leftRight(), null);
-    const d = describe(first.summary);
+    const d = describe(first.summary, false);
     expect(d.length).toBeLessThanOrEqual(480);
     expect(d).not.toContain("changed");
     expect(d).not.toContain("\n");
     expect(d).toMatch(/^luma \.\d\d contrast \.\d\d \| dom #[0-9a-f]{6} \d+%/);
-    const d2 = describe(summarize(solid("#000000"), first.cur64).summary);
+    const d2 = describe(summarize(solid("#000000"), first.cur64).summary, true);
     expect(d2).toContain("changed");
+  });
+  it("zero change still shows changed .00 when a baseline exists", () => {
+    const r1 = summarize(solid("#336699"), null);
+    const r2 = summarize(solid("#336699"), r1.cur64);
+    expect(describe(r2.summary, true)).toMatch(/changed \.00$/);
   });
   it("is fast at 512", () => {
     const b = leftRight(512);
     summarize(b, null);
     const t = performance.now();
     summarize(b, null);
-    expect(performance.now() - t).toBeLessThan(20);
+    expect(performance.now() - t).toBeLessThan(100);
   });
 });

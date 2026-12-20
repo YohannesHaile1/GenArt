@@ -113,11 +113,19 @@ export class EngineCore {
     return { results, summary: this.summary() };
   }
 
-  summary(): CanvasSummary {
+  /**
+   * Baseline API (choice a): `changedSinceLast` is measured against the baseline captured at the
+   * last summary({ markLook: true }). Plain summary() never moves the baseline, so extra or
+   * worker-driven summaries cannot reset "since the last look". Use hasBaseline() to know whether
+   * `changed` is meaningful (pass it to describe()).
+   */
+  summary(opts?: { markLook?: boolean }): CanvasSummary {
     const { summary, cur64 } = summarize(this.buf, this.prev64);
-    this.prev64 = cur64;
+    if (opts?.markLook === true) this.prev64 = cur64;
     return summary;
   }
+
+  hasBaseline(): boolean { return this.prev64 !== null; }
 
   fresh(color: Color): void {
     clearBuffer(this.buf, hexToLinear(color), 1);

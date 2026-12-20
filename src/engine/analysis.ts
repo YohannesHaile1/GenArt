@@ -6,6 +6,7 @@ const N = 64;
 const CELL = N / 4;
 const BUSY_GAIN = 4;      // full-contrast edge on every other pixel of a cell saturates busy
 const EMPTY_BELOW = 0.05;
+const q = (v: number, lo: number, hi: number): number => Math.min(3, Math.max(0, Math.floor(((v - lo) / (hi - lo)) * 4)));
 
 /** Cheap canvas analysis on a 64x64 downsample. cur64 (linear RGB) feeds the next call's changedSinceLast. */
 export function summarize(buf: PixelBuffer, prev64: Float32Array | null): { summary: CanvasSummary; cur64: Float32Array } {
@@ -24,7 +25,6 @@ export function summarize(buf: PixelBuffer, prev64: Float32Array | null): { summ
     const lab = linearToOklab([r, g, b]);
     L[i] = lab[0];
     sumL += lab[0];
-    const q = (v: number, lo: number, hi: number): number => Math.min(3, Math.max(0, Math.floor(((v - lo) / (hi - lo)) * 4)));
     const key = q(lab[0], 0, 1) * 16 + q(lab[1], -0.4, 0.4) * 4 + q(lab[2], -0.4, 0.4);
     const e = bins.get(key);
     if (e) { e.n++; e.r += r; e.g += g; e.b += b; } else bins.set(key, { n: 1, r, g, b });
@@ -87,7 +87,7 @@ export function summarize(buf: PixelBuffer, prev64: Float32Array | null): { summ
 const f2 = (v: number): string => v.toFixed(2).replace(/^0\./, ".").replace(/^-0\./, "-.");
 
 /** Single-line text for the AI, <= 480 chars. `changed` is only meaningful (and shown) after a first summary. */
-export function describe(s: CanvasSummary, hasPrev = s.changedSinceLast > 0): string {
+export function describe(s: CanvasSummary, hasPrev: boolean): string {
   const parts: string[] = [`luma ${f2(s.meanLuma)} contrast ${f2(s.contrast)}`];
   parts.push("dom " + s.dominant.slice(0, 3).map((d) => `${d.color} ${Math.round(d.share * 100)}%`).join(" "));
   const q = (rs: number, cs: number): number => {
