@@ -5,6 +5,7 @@ import { hexToLinear, type LinearColor } from "../shared/color";
 import { executeCall } from "./execute";
 import { getOp } from "./registry";
 import { expandCall, MAX_HIGH_COST_PER_ROUND } from "./techniques";
+import { summarize } from "./analysis";
 import { coerceNumber } from "./params";
 import { clearBuffer, createBuffer, ScratchPool, type PixelBuffer } from "./buffer";
 
@@ -15,6 +16,7 @@ export class EngineCore {
   readonly buf: PixelBuffer;
   private readonly pool: ScratchPool;
   private readonly root: Rng;
+  private prev64: Float32Array | null = null;
   private readonly onFrame: ((buf: PixelBuffer) => void) | undefined;
 
   constructor(opts: { size: 256 | 512; seed: number; onFrame?: (buf: PixelBuffer) => void }) {
@@ -111,15 +113,10 @@ export class EngineCore {
     return { results, summary: this.summary() };
   }
 
-  /** Stub summary; the real analysis lands in P2-T7. */
   summary(): CanvasSummary {
-    const d = this.buf.data;
-    let sum = 0;
-    const n = d.length / 4;
-    for (let i = 0; i < d.length; i += 4) {
-      sum += 0.2126 * (d[i] as number) + 0.7152 * (d[i + 1] as number) + 0.0722 * (d[i + 2] as number);
-    }
-    return { meanLuma: n ? sum / n : 0, contrast: 0, dominant: [], grid: [], emptiness: 0, changedSinceLast: 0 };
+    const { summary, cur64 } = summarize(this.buf, this.prev64);
+    this.prev64 = cur64;
+    return summary;
   }
 
   fresh(color: Color): void {
