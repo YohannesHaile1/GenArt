@@ -1,6 +1,14 @@
 import type { BackendErrorCode } from "../src/director/backend";
 import { ERROR_MESSAGES } from "../src/director/errorMessages";
 
+function scrub(t: string): string {
+  return t
+    .replace(/\b(sk|pk)-[A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/bearer\s+\S+/gi, "[redacted]")
+    .replace(/(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token)["':= ]+\S+/gi, "[redacted]")
+    .replace(/[A-Za-z0-9+/_=-]{24,}/g, "[redacted]");
+}
+
 const MIN_PLAUSIBLE = Date.UTC(2020, 0, 1);
 const plausible = (t: number) => !Number.isNaN(t) && t >= MIN_PLAUSIBLE && t <= Date.now() + 366 * 24 * 3600 * 1000;
 
@@ -34,7 +42,7 @@ export function mapSdkError(e: unknown): {
       code,
       message: ERROR_MESSAGES[code],
     };
-    const raw = status !== undefined ? `${text} (status ${status})`.trim() : text;
+    const raw = scrub(status !== undefined ? `${text} (status ${status})`.trim() : text);
     if (raw) r.detail = raw.slice(0, 300);
     if (resetsAt !== undefined) r.resetsAt = resetsAt;
     return r;

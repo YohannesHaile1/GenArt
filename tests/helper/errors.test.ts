@@ -57,7 +57,7 @@ describe("mapSdkError fixes", () => {
     const r = mapSdkError(Object.assign(new Error("boom happened"), { status: 500 }));
     expect(r.message).toBe(ERROR_MESSAGES.internal);
     expect(r.detail).toBe("boom happened (status 500)");
-    expect(mapSdkError(new Error("x".repeat(1000))).detail?.length).toBe(300);
+    expect(mapSdkError(new Error("word ".repeat(200))).detail?.length).toBe(300);
     expect(mapSdkError(null).detail).toBeUndefined();
   });
   it("status 401 / 429", () => {
@@ -71,5 +71,30 @@ describe("mapSdkError fixes", () => {
   it("unparsable or implausible reset leaves resetsAt undefined", () => {
     expect(mapSdkError(new Error("Usage limit reached. Resets at soon")).resetsAt).toBeUndefined();
     expect(mapSdkError(new Error("Usage limit reached. resets 5")).resetsAt).toBeUndefined();
+  });
+});
+
+describe("detail redaction", () => {
+  it("redacts sk- keys, keeps surroundings", () => {
+    const d = mapSdkError(new Error("bad key sk-ant-api03-ABCDEFGH1234 rejected")).detail;
+    expect(d).not.toContain("ABCDEFGH1234");
+    expect(d).toContain("bad key");
+    expect(d).toContain("rejected");
+  });
+  it("redacts bearer headers", () => {
+    const d = mapSdkError(new Error("sent Authorization: Bearer xyz123 to host")).detail;
+    expect(d).not.toContain("xyz123");
+    expect(d).toContain("sent");
+    expect(d).toContain("to host");
+  });
+  it("redacts access_token fragments", () => {
+    const d = mapSdkError(new Error('failed {"access_token":"s3cr3tvalue","scope":"x"} end')).detail;
+    expect(d).not.toContain("s3cr3tvalue");
+    expect(d).toContain("failed");
+    expect(d).toContain("[redacted]");
+  });
+  it("collapses long base64/hex runs", () => {
+    const d = mapSdkError(new Error(`id ${"a1b2c3d4".repeat(5)} gone`)).detail;
+    expect(d).toBe("id [redacted] gone");
   });
 });
