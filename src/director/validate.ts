@@ -1,6 +1,6 @@
 import { STAGES } from "../shared/types";
-import type {
 import { MAX_POLY_POINTS } from "../engine/region";
+import type {
   ArtistTurn, BlendMode, OpCall, Point, Rect, Region, Stage, TechniqueDef, TechniqueStep, Verdict,
 } from "../shared/types";
 
