@@ -10,6 +10,7 @@ import { coerceNumber } from "./params";
 import { clearBuffer, createBuffer, ScratchPool, type PixelBuffer } from "./buffer";
 
 export interface RunOpsRequest { round: number; calls: OpCall[]; palette: Color[]; techniques: TechniqueDef[] }
+export interface SummaryResult { summary: CanvasSummary; hasBaseline: boolean }
 export interface RunOpsResult { results: OpResult[]; summary: CanvasSummary }
 
 export class EngineCore {
@@ -123,6 +124,12 @@ export class EngineCore {
     const { summary, cur64 } = summarize(this.buf, this.prev64);
     if (opts?.markLook === true) this.prev64 = cur64;
     return summary;
+  }
+
+  /** Client-facing form: hasBaseline reflects the state BEFORE this call's markLook advances it. */
+  summaryWithBaseline(opts?: { markLook?: boolean }): SummaryResult {
+    const hasBaseline = this.prev64 !== null;
+    return { summary: this.summary(opts), hasBaseline };
   }
 
   hasBaseline(): boolean { return this.prev64 !== null; }
