@@ -99,7 +99,7 @@ describe("validateParams", () => {
     };
     const r = validateParams(s, {
       b: true,
-      st: [{ t: 1, color: "#ffffff" }, { t: -1, color: "p0" }, { t: 0.5, color: "#000000" }, { t: 0.2, color: "#ff0000" }],
+      st: [{ pos: 100, color: "#ffffff" }, { pos: -1, color: "p0" }, { pos: 50, color: "#000000" }, { pos: 20, color: "#ff0000" }],
       cs: ["#ff0000", "p2", "#0000ff"],
     }, palette);
     expect(r.params.b).toBe(true);
@@ -109,6 +109,11 @@ describe("validateParams", () => {
     expect(st[1]?.t).toBe(0.5);
     expect(r.params.cs).toEqual([[1, 0, 0], palette[2]]);
     expect(validateParams(s, { b: "yes" }, palette).params.b).toBe(false);
+  });
+  it("maps stop pos 0..100 to t 0..1, including defaults", () => {
+    const s: ParamSchema = { st: { type: "stops", default: [{ color: "#000000", pos: 0 }, { color: "#ffffff", pos: 100 }], desc: "s" } };
+    expect((validateParams(s, { st: [{ color: "#ff0000", pos: 50 }] }, palette).params.st as { t: number }[])[0]?.t).toBe(0.5);
+    expect((validateParams(s, {}, palette).params.st as { t: number }[]).map((x) => x.t)).toEqual([0, 1]);
   });
   it("returns defaults by value, not by reference", () => {
     const s: ParamSchema = {
