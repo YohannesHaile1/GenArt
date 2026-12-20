@@ -1,11 +1,10 @@
 import type { Color, MemorySnapshot, OpCall, OpResult, Stage, TechniqueDef } from "../shared/types";
 import type { OperationSpec, ParamDef } from "../engine/registry";
 import { MAX_DEFINE, MAX_DEPTH, MAX_OPS, MAX_STEPS, MAX_THOUGHT } from "./validate";
-import { MAX_HIGH_COST_PER_ROUND } from "../engine/techniques";
+import { MAX_EXPANDED_OPS, MAX_HIGH_COST_PER_ROUND } from "../engine/techniques";
+import { MAX_POLY_POINTS } from "../engine/region";
 
 /** Limits stated in the prompt (also for P4-T3/T4). Not otherwise defined as constants. */
-export const MAX_EXPANDED_OPS = 16;
-export const MAX_POLYGON_POINTS = 40;
 export const MAX_TECHNIQUES = 24;
 export const MAX_NOTES_CHARS = 1500;
 
@@ -61,7 +60,7 @@ Reply with exactly one JSON object matching the schema, nothing else.
 - colors are #rrggbb or p0–p7 (your palette, set with palette, 2–8 colors).`;
 
 const COORDS = `# Coordinates
-All coordinates and sizes are canvas units 0–100, origin top-left. Every op takes a region: all | rect | ellipse | polygon (3–${MAX_POLYGON_POINTS} points), each with optional feather (total transition width in canvas units). Outline a subject as a freeform shape of 8–24 points, clockwise.
+All coordinates and sizes are canvas units 0–100, origin top-left. Every op takes a region: all | rect | ellipse | polygon (3–${MAX_POLY_POINTS} points), each with optional feather (total transition width in canvas units). Outline a subject as a freeform shape of 8–24 points, clockwise.
 Param types: point {x,y}; points[] list of points; rect {x,y,w,h}; colors[] list like ["#rrggbb","p0"] (plain colors, no pos); stops[] list of {color,pos} with pos 0–100. Optional colors (shadeColor, tipColor) are colors[] with 0 or 1 entries, [] means none. shape uses gradient (bool) plus gradientTo (color). Numeric enums may be numbers or strings. Op line: name (family, cost): summary | param: type min–max ≤maxItems =default.`;
 
 const TECH = `# Your techniques
