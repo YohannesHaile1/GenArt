@@ -93,25 +93,61 @@ describe("SessionManager", () => {
     await expect(m.turn(id, { text: "2" }, () => {})).resolves.toEqual({ turn: TURN, usage: USAGE });
   });
 
-  it("a late result from an interrupted turn is not given to the next turn", async () => {
+  it("an interrupted turn the SDK never ends poisons the session: stopped, caller gets aborted, late result goes nowhere", async () => {
     const { f, m } = setup({ interruptGraceMs: 20 });
     let pushes = 0;
     f.setup = (q) => {
-      q.onInterrupt = () => {}; // SDK is slow to end the interrupted turn
+      q.onInterrupt = () => {}; // SDK never ends the interrupted turn in time
       q.onPush = (_msg, qq) => {
         pushes++;
-        if (pushes === 2) scriptedReply(qq, { thought: "second" });
+        if (pushes > 1) scriptedReply(qq, { thought: "must not happen" });
+      };
+    };
+    const id = m.open(OPEN);
+    const p1 = m.turn(id, { text: "1" }, () => {});
+    const t0 = Date.now();
+    await m.interrupt(id);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    await expect(p1).rejects.toMatchObject({ code: "aborted" });
+    const q = f.queries[0] as FakeQuery;
+    expect(q.closed).toBe(true);
+    expect(m.has(id)).toBe(false);
+    // the late error_during_execution must not answer or reject anything that follows
+    q.emit({ kind: "error", error: new Error("error_during_execution") });
+    await expect(m.turn(id, { text: "2" }, () => {})).rejects.toMatchObject({ code: "aborted" });
+    expect(pushes).toBe(1);
+  });
+
+  it("interrupt returns within the grace period even if the SDK interrupt() never resolves", async () => {
+    const { f, m } = setup({ interruptGraceMs: 20 });
+    f.setup = (q) => {
+      q.onPush = () => {};
+      q.interrupt = () => new Promise<void>(() => {});
+    };
+    const id = m.open(OPEN);
+    const p1 = m.turn(id, { text: "1" }, () => {});
+    const t0 = Date.now();
+    await m.interrupt(id);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    await expect(p1).rejects.toMatchObject({ code: "aborted" });
+    expect(m.has(id)).toBe(false);
+    expect(f.queries[0]?.closed).toBe(true);
+  });
+
+  it("interrupt waits for the SDK to end the turn, so the next turn starts clean", async () => {
+    const { f, m } = setup();
+    let pushes = 0;
+    f.setup = (q) => {
+      q.onInterrupt = (qq) => setTimeout(() => qq.emit({ kind: "error", error: new Error("error_during_execution") }), 10);
+      q.onPush = (_msg, qq) => {
+        if (++pushes === 2) scriptedReply(qq, { thought: "second" });
       };
     };
     const id = m.open(OPEN);
     const p1 = m.turn(id, { text: "1" }, () => {});
     await m.interrupt(id);
     await expect(p1).rejects.toMatchObject({ code: "interrupted" });
-    const q = f.queries[0] as FakeQuery;
-    const p2 = m.turn(id, { text: "2" }, () => {});
-    // the interrupted turn's own result arrives late, before turn 2 is pushed
-    q.emit({ kind: "error", error: new Error("error_during_execution") });
-    await expect(p2).resolves.toEqual({ turn: { thought: "second" }, usage: USAGE });
+    await expect(m.turn(id, { text: "2" }, () => {})).resolves.toEqual({ turn: { thought: "second" }, usage: USAGE });
   });
 
   it("interrupt with no turn in flight is a no-op", async () => {

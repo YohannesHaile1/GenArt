@@ -115,6 +115,23 @@ const ASSISTANT_ERROR_CODES: Record<string, BackendErrorCode> = {
   server_error: "network",
 };
 
+const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
+/** Removes email-like substrings (account identifiers) from text that may leave the helper. */
+export function redactEmails(t: string): string {
+  return t.replace(EMAIL, "[redacted]");
+}
+
+/** A copy of an SDK error with emails redacted from its message; name and status are kept for mapping. */
+function sanitizeError(e: unknown): unknown {
+  if (typeof e === "string") return redactEmails(e);
+  const r = rec(e);
+  if (typeof r["message"] !== "string") return e;
+  const out = new Error(redactEmails(r["message"])) as Error & { status?: number };
+  if (typeof r["name"] === "string") out.name = r["name"];
+  if (typeof r["status"] === "number") out.status = r["status"];
+  return out;
+}
+
 /** Structured reset time on a thrown SDK error, if it carries one. */
 function errorResetsAt(e: unknown): number | undefined {
   const r = rec(e);
@@ -184,7 +201,9 @@ export function createRealSdkFactory(deps: {
               }
               case "result": {
                 const turnHint = hint;
+                const turnRateLimit = rateLimit;
                 hint = undefined;
+                rateLimit = {}; // rate-limit state belongs to the turn it arrived in
                 if (m["subtype"] === "success" && !m["is_error"]) {
                   let structured = m["structured_output"];
                   if (structured === undefined && typeof m["result"] === "string") {
@@ -202,15 +221,15 @@ export function createRealSdkFactory(deps: {
                   break;
                 }
                 const errs = Array.isArray(m["errors"]) ? m["errors"].filter((x): x is string => typeof x === "string") : [];
-                const error = new Error(errs.length ? errs.join("; ") : String(m["subtype"] ?? "error"));
-                const rejected = rateLimit.status === "rejected";
+                const error = new Error(redactEmails(errs.length ? errs.join("; ") : String(m["subtype"] ?? "error")));
+                const rejected = turnRateLimit.status === "rejected";
                 const code: BackendErrorCode | undefined =
                   m["subtype"] === "error_max_structured_output_retries" ? "bad_output" : rejected ? "usage_limit" : turnHint;
                 yield {
                   kind: "error",
                   error,
                   ...(code ? { code } : {}),
-                  ...(rateLimit.resetsAt !== undefined ? { resetsAt: rateLimit.resetsAt } : {}),
+                  ...(turnRateLimit.resetsAt !== undefined ? { resetsAt: turnRateLimit.resetsAt } : {}),
                 };
                 break;
               }
@@ -218,7 +237,7 @@ export function createRealSdkFactory(deps: {
           }
         } catch (e) {
           const resetsAt = errorResetsAt(e) ?? rateLimit.resetsAt;
-          yield { kind: "error", error: e, ...(hint ? { code: hint } : {}), ...(resetsAt !== undefined ? { resetsAt } : {}) };
+          yield { kind: "error", error: sanitizeError(e), ...(hint ? { code: hint } : {}), ...(resetsAt !== undefined ? { resetsAt } : {}) };
         }
       }
 
@@ -272,7 +291,7 @@ export function createRealSdkFactory(deps: {
             loggedIn = true;
           }
         } catch (e) {
-          detail = mapSdkError(e).detail;
+          detail = mapSdkError(sanitizeError(e)).detail;
         }
         let models = FALLBACK_MODELS;
         if (loggedIn) {
