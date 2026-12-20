@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { mapSdkError } from "../../helper/errors";
 import { createRealSdkFactory, SDK_VERSION, toEpochMs, type QueryFn, type SdkEvent } from "../../helper/sdkAdapter";
 
 /** A fake of the SDK's query(): records options, reads the prompt stream, replays scripted SDK messages. */
@@ -207,6 +208,50 @@ describe("createRealSdkFactory", () => {
     expect((a as { code?: string }).code).toBeUndefined();
   });
 
+  it("rate-limit state is reset after each result, so a later unrelated error is not a usage limit", async () => {
+    let n = 0;
+    const { queryFn } = fakeSdk((_m, emit) => {
+      n++;
+      if (n === 1) {
+        emit({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1_900_000_000 } });
+        emit({ type: "result", subtype: "error_during_execution", is_error: true, errors: [], usage: {} });
+      } else {
+        emit({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["boom"], usage: {} });
+      }
+    });
+    const q = createRealSdkFactory({ queryFn, env: ENV }).open(OPEN);
+    const it = q.messages[Symbol.asyncIterator]();
+    q.push({ text: "1" });
+    expect((await take(it, 1))[0]).toMatchObject({ kind: "error", code: "usage_limit" });
+    q.push({ text: "2" });
+    const [b] = await take(it, 1);
+    expect(b).toMatchObject({ kind: "error" });
+    expect(b).not.toHaveProperty("code");
+    expect(b).not.toHaveProperty("resetsAt");
+  });
+
+  it("redacts email addresses from turn errors (results and thrown)", async () => {
+    let n = 0;
+    const { queryFn } = fakeSdk((_m, emit, fail) => {
+      n++;
+      if (n === 1) emit({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["auth failed for owner@example.com"], usage: {} });
+      else fail(Object.assign(new Error("Not logged in as first.last@corp.example.org"), { status: 401 }));
+    });
+    const q = createRealSdkFactory({ queryFn, env: ENV }).open(OPEN);
+    const it = q.messages[Symbol.asyncIterator]();
+    q.push({ text: "1" });
+    const [a] = await take(it, 1);
+    q.push({ text: "2" });
+    const [b] = await take(it, 1);
+    const ea = (a as { error: Error }).error;
+    const eb = (b as { error: Error & { status?: number } }).error;
+    expect(ea.message).toBe("auth failed for [redacted]");
+    expect(eb.message).toBe("Not logged in as [redacted]");
+    expect(eb.status).toBe(401);
+    expect(mapSdkError(eb).code).toBe("not_logged_in");
+    expect(JSON.stringify(mapSdkError(eb))).not.toContain("@");
+  });
+
   it("assistant message error fields give code hints", async () => {
     const { queryFn } = fakeSdk((_m, emit) => {
       emit({ type: "assistant", error: "model_not_found", message: { content: [] } });
@@ -266,6 +311,12 @@ describe("createRealSdkFactory", () => {
     expect(h.authMode).toBe("unknown");
     expect(h.models).toEqual(["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]);
     expect(h.detail).not.toContain("abcdefghijklmnopqrstuvwxyz123456");
+
+    const emailErr = ((p: never) =>
+      Object.assign(fakeSdk().queryFn(p), { accountInfo: async () => { throw new Error("OAuth token expired for owner@example.com"); } })) as unknown as QueryFn;
+    const he = await createRealSdkFactory({ queryFn: emailErr, env: ENV }).health();
+    expect(he.detail).toContain("[redacted]");
+    expect(he.detail).not.toContain("@");
 
     const empty = ((p: never) => Object.assign(fakeSdk().queryFn(p), { accountInfo: async () => ({}) })) as unknown as QueryFn;
     expect((await createRealSdkFactory({ queryFn: empty, env: ENV }).health()).loggedIn).toBe(false);

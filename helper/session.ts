@@ -123,15 +123,9 @@ export class SessionManager {
   async turn(id: string, msg: UserMsg, onDelta: (thoughtChars: string) => void): Promise<{ turn: unknown; usage: Usage }> {
     const h = this.sessions.get(id);
     if (!h) throw new TurnError("aborted");
-    if (h.cur && !h.cur.settled) throw new TurnError("internal", "turn already in progress");
-    if (h.cur) {
-      // An interrupted turn the SDK has not ended yet: wait (bounded) so its late result is not taken as ours.
-      const draining = h.cur;
-      await Promise.race([draining.ended, new Promise((r) => setTimeout(r, this.graceMs))]);
-      if (this.sessions.get(id) !== h) throw new TurnError("aborted");
-      if (h.cur === draining) h.cur = null;
-      if (h.cur) throw new TurnError("internal", "turn already in progress");
-    }
+    // One turn at a time. An interrupted turn stays current until the SDK ends it (or the session is
+    // stopped after the grace period), so a late result can never be handed to a later turn.
+    if (h.cur) throw new TurnError("internal", "turn already in progress");
     h.lastUsed = this.now();
     return new Promise((resolve, reject) => {
       let markEnded = () => {};
@@ -150,23 +144,28 @@ export class SessionManager {
     });
   }
 
+  /**
+   * Interrupts the in-flight turn and waits, at most graceMs, for the SDK to end it. If the SDK does
+   * not end the turn in time (or interrupt() itself hangs), the query is poisoned: the session is
+   * stopped, the turn rejects with "aborted", and the client opens a fresh session.
+   */
   async interrupt(id: string): Promise<void> {
     const h = this.sessions.get(id);
     const t = h?.cur;
     if (!h || !t || t.settled || t.interrupted) return;
     t.interrupted = true;
-    try {
-      await h.q.interrupt();
-    } catch {
-      /* the grace timer below still settles the turn */
-    }
-    if (!t.settled) {
-      setTimeout(() => {
-        if (t.settled) return;
-        t.settled = true;
-        t.reject(new TurnError("interrupted"));
-      }, this.graceMs).unref?.();
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<"timeout">((r) => {
+      timer = setTimeout(() => r("timeout"), this.graceMs);
+    });
+    Promise.resolve()
+      .then(() => h.q.interrupt())
+      .catch(() => {
+        /* the grace timer still bounds the wait */
+      });
+    const r = await Promise.race([t.ended.then(() => "ended" as const), timedOut]);
+    clearTimeout(timer);
+    if (r === "timeout" && this.sessions.get(id) === h && h.cur === t) this.stop(id);
   }
 
   stop(id: string): void {
