@@ -60,6 +60,33 @@ describe("expandCall", () => {
   });
 });
 
+describe("expandCall safety and opacity", () => {
+  it("drops prototype keys from params", () => {
+    const params = JSON.parse('{"__proto__":{"x":1},"color":"$c"}') as Record<string, unknown>;
+    const callParams = JSON.parse('{"c":{"__proto__":{"y":2},"k":1}}') as Record<string, unknown>;
+    const lib = [tech("t", [{ op: "fill", params }], ["c"])];
+    const r = expandCall(call("t", { params: callParams }), lib);
+    const p = r.calls[0]?.params as Record<string, unknown>;
+    expect(Object.getPrototypeOf(p)).toBe(Object.prototype);
+    expect((p as { x?: number }).x).toBeUndefined();
+    const cv = p.color as Record<string, unknown>;
+    expect(Object.getPrototypeOf(cv)).toBe(Object.prototype);
+    expect((cv as { y?: number }).y).toBeUndefined();
+    expect(cv.k).toBe(1);
+  });
+  it("multiplies caller opacity into step opacity", () => {
+    const lib = [tech("t", [{ op: "fill", params: {}, opacity: 0.5 }, { op: "fill", params: {} }, { op: "fill", params: {}, opacity: "$o" }], ["o"])];
+    const r = expandCall(call("t", { opacity: 0.5, params: { o: 0.4 } }), lib);
+    expect(r.calls.map((c) => c.opacity)).toEqual([0.25, 0.5, 0.2]);
+    expect(expandCall(call("t"), lib).calls[1]?.opacity).toBeUndefined();
+  });
+  it("coerces seedOffset and tolerates non-object step params", () => {
+    const lib = [tech("t", [{ op: "fill", params: "junk" as never }])];
+    const r = expandCall(call("t", { seedOffset: "2" as never }), lib);
+    expect(r.calls[0]).toMatchObject({ params: {}, seedOffset: 62 });
+  });
+});
+
 describe("regionBounds", () => {
   it("handles all/rect/polygon", () => {
     expect(regionBounds(undefined)).toEqual({ x: 0, y: 0, w: 100, h: 100 });

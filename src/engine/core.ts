@@ -36,7 +36,7 @@ export class EngineCore {
     const calls: unknown[] = Array.isArray(req?.calls) ? req.calls : [];
     const library = Array.isArray(req?.techniques) ? req.techniques : [];
     // Expand techniques; keep exactly one OpResult per ORIGINAL call index.
-    interface Item { origin: number; call: OpCall; off: number }
+    interface Item { origin: number; call: OpCall; off: number; step?: number }
     const items: Item[] = [];
     const early = new Map<number, OpResult>();
     const isTech = new Set<number>();
@@ -48,7 +48,7 @@ export class EngineCore {
           isTech.add(index);
           const ex = expandCall(call, library);
           if (ex.error) { early.set(index, { index, ok: false, error: `${call.op}: ${ex.error}`, ms: 0 }); return; }
-          for (const c of ex.calls) items.push({ origin: index, call: c, off: coerceNumber(c.seedOffset) ?? 0 });
+          ex.calls.forEach((c, step) => items.push({ origin: index, call: c, off: coerceNumber(call.seedOffset) ?? 0, step }));
         } else {
           items.push({ origin: index, call, off: coerceNumber(call.seedOffset) ?? 0 });
         }
@@ -63,25 +63,40 @@ export class EngineCore {
       const l = perOrigin.get(origin);
       if (l) l.push(r); else perOrigin.set(origin, [r]);
     };
-    for (const it of items) {
-      let result: OpResult;
-      try {
-        const spec = typeof it.call.op === "string" ? getOp(it.call.op) : undefined;
-        if (spec?.cost === "high" && ++high > MAX_HIGH_COST_PER_ROUND) {
-          result = { index: it.origin, ok: false, error: "deferred: too many high-cost ops this round", ms: 0 };
-        } else {
-          const rng = this.root.fork((Number(req.round) || 0) * 1000 + it.origin + it.off);
-          result = executeCall(env, it.call, it.origin, rng);
-        }
-      } catch (e) {
-        result = { index: it.origin, ok: false, error: e instanceof Error ? e.message : String(e), ms: 0 };
+    const isHigh = (it: Item): boolean => {
+      const spec = typeof it.call.op === "string" ? getOp(it.call.op) : undefined;
+      return spec?.cost === "high";
+    };
+    for (let g = 0; g < items.length;) {
+      let end = g;
+      while (end < items.length && (items[end] as Item).origin === (items[g] as Item).origin) end++;
+      const group = items.slice(g, end);
+      g = end;
+      const origin = (group[0] as Item).origin;
+      const need = group.filter(isHigh).length;
+      const defer = high + need > MAX_HIGH_COST_PER_ROUND;
+      if (defer) {
+        // Atomic: no step of this call paints.
+        push(origin, { index: origin, ok: false, error: "deferred: too many high-cost ops this round", ms: 0 });
+        continue;
       }
-      push(it.origin, result);
-      if (!result.ok) continue;
-      try {
-        this.onFrame?.(this.buf);
-      } catch (e) {
-        console.warn("onFrame callback failed", e);
+      high += need;
+      for (const it of group) {
+        let result: OpResult;
+        try {
+          const base = this.root.fork((Number(req.round) || 0) * 1000 + it.origin + it.off);
+          const rng = it.step === undefined ? base : base.fork(it.step);
+          result = executeCall(env, it.call, it.origin, rng);
+        } catch (e) {
+          result = { index: it.origin, ok: false, error: e instanceof Error ? e.message : String(e), ms: 0 };
+        }
+        push(it.origin, result);
+        if (!result.ok) continue;
+        try {
+          this.onFrame?.(this.buf);
+        } catch (e) {
+          console.warn("onFrame callback failed", e);
+        }
       }
     }
     calls.forEach((raw, index) => {

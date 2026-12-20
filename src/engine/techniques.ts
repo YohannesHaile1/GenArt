@@ -1,3 +1,4 @@
+import { coerceNumber } from "./params";
 import type { OpCall, Rect, Region, TechniqueDef, TechniqueStep } from "../shared/types";
 
 export const MAX_HIGH_COST_PER_ROUND = 3;
@@ -20,6 +21,8 @@ export function regionBounds(r: Region | undefined): Rect {
   return all;
 }
 
+const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
+
 function subst(v: unknown, args: Record<string, unknown>, names: ReadonlySet<string>): { v: unknown; drop: boolean } {
   if (typeof v === "string" && v.startsWith("$")) {
     const n = v.slice(1);
@@ -30,6 +33,7 @@ function subst(v: unknown, args: Record<string, unknown>, names: ReadonlySet<str
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
+      if (UNSAFE.has(k)) continue;
       const s = subst(x, args, names);
       if (!s.drop) out[k] = s.v;
     }
@@ -42,7 +46,9 @@ function resolveStep(step: TechniqueStep, caller: OpCall, def: TechniqueDef, ind
   const names = new Set(def.params);
   const args = (caller.params && typeof caller.params === "object" ? caller.params : {}) as Record<string, unknown>;
   const params: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(step.params ?? {})) {
+  const sp = step.params && typeof step.params === "object" && !Array.isArray(step.params) ? step.params : {};
+  for (const [k, x] of Object.entries(sp)) {
+    if (UNSAFE.has(k)) continue;
     const s = subst(x, args, names);
     if (!s.drop) params[k] = s.v;
   }
@@ -57,15 +63,16 @@ function resolveStep(step: TechniqueStep, caller: OpCall, def: TechniqueDef, ind
   } else {
     out.region = sr;
   }
-  if (step.opacity !== undefined) {
-    if (typeof step.opacity === "string") {
-      const s = subst(step.opacity, args, names);
-      if (!s.drop) out.opacity = s.v as number;
-    } else out.opacity = step.opacity;
-  }
+  let so: number | undefined;
+  if (typeof step.opacity === "string") {
+    const sv = subst(step.opacity, args, names);
+    so = sv.drop ? undefined : coerceNumber(sv.v);
+  } else so = coerceNumber(step.opacity);
+  const co = coerceNumber(caller.opacity);
+  if (so !== undefined || co !== undefined) out.opacity = (so ?? 1) * (co ?? 1);
   const blend = step.blend ?? caller.blend;
   if (blend !== undefined) out.blend = blend;
-  const base = typeof caller.seedOffset === "number" && Number.isFinite(caller.seedOffset) ? caller.seedOffset : 0;
+  const base = coerceNumber(caller.seedOffset) ?? 0;
   out.seedOffset = base * 31 + index;
   return out;
 }
