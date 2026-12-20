@@ -5,7 +5,7 @@ const RED_JPEG_B64 = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQ
 const MODEL = "claude-sonnet-5-5";
 
 const env: Record<string, string> = {};
-for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "ANTHROPIC_API_KEY") env[k] = v;
+for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("ANTHROPIC_")) env[k] = v;
 
 const schema = {
   type: "object",
@@ -94,7 +94,7 @@ async function main() {
   });
 
   // Check 7: auth info without a model call.
-  try { console.log("CHECK7 accountInfo", j(await stream.accountInfo())); } catch (e) { console.log("CHECK7 accountInfo ERR", String(e)); }
+  try { const a = await stream.accountInfo(); console.log("CHECK7 accountInfo", j({ subscriptionType: a.subscriptionType, apiProvider: a.apiProvider, hasEmail: Boolean(a.email), hasOrganization: Boolean(a.organization) })); } catch (e) { console.log("CHECK7 accountInfo ERR", String(e)); }
   try { const m = await stream.supportedModels(); console.log("CHECK7 supportedModels", j(m.map((x) => x.value))); } catch (e) { console.log("CHECK7 supportedModels ERR", String(e)); }
   try { const i = await stream.initializationResult(); console.log("CHECK7 init keys", j(Object.keys(i))); } catch (e) { console.log("CHECK7 init ERR", String(e)); }
 
@@ -165,7 +165,7 @@ async function main() {
   try {
     const t0 = Date.now();
     const s = query({ prompt: "hi", options: { model: MODEL, effort: "low", tools: [], settingSources: [], persistSession: false, resume: "00000000-0000-4000-8000-000000000000", env } });
-    for await (const m of s) { console.log("RESUME msg", (m as any).type, (m as any).subtype ?? "", j(m).slice(0, 300)); }
+    for await (const m of s) { console.log("RESUME msg", (m as any).type, (m as any).subtype ?? "", (m as any).is_error ?? ""); }
     console.log("RESUME finished ms", Date.now() - t0);
   } catch (e) { console.log("RESUME threw:", String(e).slice(0, 400)); }
 }
