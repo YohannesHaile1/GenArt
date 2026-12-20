@@ -143,9 +143,21 @@ describe("validateTurn", () => {
     expect(f(-3).turn.finish?.verdict.rating).toBe(1);
     expect(f("2").turn.finish?.verdict.rating).toBe(2);
     const bad = f("great");
-    expect(bad.turn.finish).toBeUndefined();
-    expect(bad.skipped).toHaveLength(1);
-    expect(ok(validateTurn({ ...base, finish: true }, ctx)).turn.finish).toBeUndefined();
+    expect(bad.turn.finish).toEqual({ verdict: { rating: 3, reason: "r" } });
+    expect(bad.skipped).toEqual(["finish: rating missing, defaulted to 3"]);
+  });
+  it.each([
+    [true, ""], [{}, ""], [{ verdict: { reason: "tired" } }, "tired"], ["done", ""],
+  ])("keeps finish intent without rating: %j", (finish, reason) => {
+    const r = ok(validateTurn({ ...base, finish }, ctx));
+    expect(r.turn.finish).toEqual({ verdict: { rating: 3, reason } });
+    expect(r.skipped).toEqual(["finish: rating missing, defaulted to 3"]);
+  });
+  it("notes palette truncation", () => {
+    const palette = Array.from({ length: 10 }, (_, i) => `#00000${i}`);
+    const r = ok(validateTurn({ ...base, palette }, ctx));
+    expect(r.turn.palette).toHaveLength(8);
+    expect(r.skipped).toHaveLength(1);
   });
   it("truncates direction reasons", () => {
     const r = ok(validateTurn({ ...base, changeDirection: { reason: "x".repeat(300) }, freshStart: "why" }, ctx));

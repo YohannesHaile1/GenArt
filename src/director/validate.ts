@@ -205,11 +205,16 @@ function reasonObj(raw: unknown): { reason: string } | undefined {
   return { reason: "" };
 }
 
-function sanitizeVerdict(raw: unknown): Verdict | undefined {
+function sanitizeFinish(raw: unknown, skipped: string[]): { verdict: Verdict } {
   const v = isRec(raw) && isRec(raw.verdict) ? raw.verdict : undefined;
   const r = v ? num(v.rating) : undefined;
-  if (!v || r === undefined) return undefined;
-  return { rating: clamp(Math.round(r), 1, 5) as Verdict["rating"], reason: text(v.reason, MAX_VERDICT_REASON) };
+  if (r === undefined) skipped.push("finish: rating missing, defaulted to 3");
+  return {
+    verdict: {
+      rating: (r === undefined ? 3 : clamp(Math.round(r), 1, 5)) as Verdict["rating"],
+      reason: v ? text(v.reason, MAX_VERDICT_REASON) : "",
+    },
+  };
 }
 
 /** Lenient validation of one AI turn. Never throws; bad parts become `skipped` notes. */
@@ -230,7 +235,10 @@ export function validateTurn(raw: unknown, ctx: ValidationCtx): ValidatedTurn | 
         const dropped = raw.palette.length - colors.length;
         if (dropped > 0) skipped.push(`${dropped} invalid palette color(s) dropped`);
         if (colors.length < 2) skipped.push("palette ignored: fewer than 2 valid colors");
-        else turn.palette = colors.slice(0, 8);
+        else {
+          if (colors.length > 8) skipped.push(`palette truncated to 8 colors (was ${colors.length})`);
+          turn.palette = colors.slice(0, 8);
+        }
       }
     }
 
@@ -248,9 +256,7 @@ export function validateTurn(raw: unknown, ctx: ValidationCtx): ValidatedTurn | 
     const fs = reasonObj(raw.freshStart);
     if (fs) turn.freshStart = fs;
     if (raw.finish !== undefined && raw.finish !== null && raw.finish !== false) {
-      const verdict = sanitizeVerdict(raw.finish);
-      if (verdict) turn.finish = { verdict };
-      else skipped.push("finish ignored: missing or invalid verdict rating");
+      turn.finish = sanitizeFinish(raw.finish, skipped);
     }
     return { turn, skipped };
   } catch (e) {

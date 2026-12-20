@@ -36,9 +36,9 @@ const technique = {
         type: "object",
         properties: {
           op: { type: "string" },
-          region: {},
+          region: { type: ["string", "object"] },
           params: { type: "object", additionalProperties: true },
-          opacity: {},
+          opacity: { type: ["string", "number"] },
           blend: { type: "string", enum: BLEND },
           seedOffset: { type: "integer" },
         },
