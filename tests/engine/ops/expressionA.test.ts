@@ -84,4 +84,12 @@ describe("expressionA ops", () => {
     const c = runOp("contrast_curve", { contrast: 0.5 }, { init: ramp }).buf;
     expect(lumaStd(c)).toBeGreaterThan(lumaStd(orig));
   });
+  for (const [name, palette] of [["1-colour", ["#336699"]], ["empty", []]] as const) {
+    it(`palette_map default stops with ${name} palette is safe`, () => {
+      const { buf, result } = runOp("palette_map", {}, { palette: [...palette] });
+      expect(result.error).toBeUndefined();
+      expect(result.ok).toBe(true);
+      for (const v of buf.data) { expect(Number.isFinite(v)).toBe(true); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); }
+    });
+  }
 });

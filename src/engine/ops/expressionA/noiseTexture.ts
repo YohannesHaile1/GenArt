@@ -58,8 +58,12 @@ export const noiseTexture: OperationSpec<{ kind: string; scale: number; contrast
         const a = clamp01((n - 0.5) * k + 0.5);
         if (tint) {
           const t = ctx.noise.noise(nx * 0.5 + 300, ny * 0.5 + 300) * 0.5 + 0.5;
-          const c = pal[Math.min(pal.length - 1, Math.floor(clamp01(t) * pal.length))]!;
-          layer[i] = c[0]; layer[i + 1] = c[1]; layer[i + 2] = c[2];
+          const pos = clamp01(t) * (pal.length - 1);
+          const i0 = Math.min(pal.length - 1, Math.floor(pos));
+          const i1 = Math.min(pal.length - 1, i0 + 1);
+          const f = pos - i0;
+          const c0 = pal[i0]!, c1 = pal[i1]!;
+          layer[i] = c0[0] + (c1[0] - c0[0]) * f; layer[i + 1] = c0[1] + (c1[1] - c0[1]) * f; layer[i + 2] = c0[2] + (c1[2] - c0[2]) * f;
         } else {
           layer[i] = cr; layer[i + 1] = cg; layer[i + 2] = cb;
         }
