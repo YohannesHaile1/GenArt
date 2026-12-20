@@ -1,5 +1,5 @@
-import type { CanvasSummary, Color } from "../shared/types";
-import type { RunOpsRequest, RunOpsResult } from "../engine/core";
+import type { Color } from "../shared/types";
+import type { RunOpsRequest, RunOpsResult, SummaryResult } from "../engine/core";
 import type { EngineMessage, EngineRequest } from "../engine/protocol";
 import type { EngineClient } from "./engineClient";
 
@@ -47,7 +47,7 @@ export class WorkerEngineClient implements EngineClient {
   runOps(req: RunOpsRequest): Promise<RunOpsResult> { return this.call({ kind: "runOps", req }); }
   snapshot(o: { size: number; format: "jpeg" | "png"; quality?: number }): Promise<Blob> { return this.call({ kind: "snapshot", ...o }); }
   exportPng(o: { size: number }): Promise<Blob> { return this.call({ kind: "exportPng", ...o }); }
-  summary(): Promise<CanvasSummary> { return this.call({ kind: "summary" }); }
+  summary(opts?: { markLook?: boolean }): Promise<SummaryResult> { return this.call({ kind: "summary", markLook: opts?.markLook === true }); }
   fresh(o: { color: Color }): Promise<void> { return this.call({ kind: "fresh", color: o.color }); }
   onFrame(cb: (bmp: ImageBitmap | null) => void): void { this.listeners.push(cb); }
   dispose(): void {

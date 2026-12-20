@@ -31,4 +31,14 @@ describe("WorkerEngineClient errors", () => {
     const c = new WorkerEngineClient(w as unknown as Worker);
     await expect(c.summary()).resolves.toBe(5);
   });
+  it("forwards markLook in the summary request", async () => {
+    const w = fake();
+    const sent: unknown[] = [];
+    w.postMessage = (m) => { sent.push(m); const id = (m as { id: number }).id; queueMicrotask(() => w.onmessage?.({ data: { id, ok: true, value: 1 } } as MessageEvent)); };
+    const c = new WorkerEngineClient(w as unknown as Worker);
+    await c.summary({ markLook: true });
+    await c.summary();
+    expect(sent[0]).toMatchObject({ kind: "summary", markLook: true });
+    expect(sent[1]).toMatchObject({ kind: "summary", markLook: false });
+  });
 });
