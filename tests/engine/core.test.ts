@@ -102,7 +102,7 @@ describe("EngineCore", () => {
 
 describe("techniques and high-cost cap", () => {
   const HIGH = "test_high_cost";
-  registerOp({ name: HIGH, family: "expression", summary: "t", params: {}, cost: "high", mode: "paint", run() {} });
+  registerOp({ name: HIGH, family: "expression", summary: "t", params: { v: { type: "number", default: 1, min: 0, max: 1, desc: "v" } }, cost: "high", mode: "paint", run(ctx, p) { for (let i = 0; i < ctx.layer.length; i += 4) { ctx.layer[i] = p.v; ctx.layer[i + 1] = ctx.rng.next(); ctx.layer[i + 2] = 0; ctx.layer[i + 3] = 1; } } });
   const lib: TechniqueDef[] = [{ name: "twin", description: "d", params: [], steps: [{ op: HIGH, params: {} }, { op: HIGH, params: {} }] }];
   const highCall: OpCall = { op: HIGH, params: {} };
 
@@ -130,6 +130,56 @@ describe("techniques and high-cost cap", () => {
     const c = new EngineCore({ size: 256, seed: 1 });
     const r = c.runOps({ round: 1, calls: [{ op: "technique:nope", params: {} }, { op: "fill", params: {} }], palette: [], techniques: [] });
     expect(r.results[0]?.error).toBe("technique:nope: unknown technique: nope");
+    expect(r.results[1]?.ok).toBe(true);
+  });
+
+  it("defers a technique atomically: no step paints when it does not fit", () => {
+    const a = new EngineCore({ size: 256, seed: 1 });
+    const b = new EngineCore({ size: 256, seed: 1 });
+    const two = [highCall, highCall];
+    const r = a.runOps({ round: 1, calls: [...two, { op: "technique:twin", params: {} }], palette: [], techniques: lib });
+    b.runOps({ round: 1, calls: two, palette: [], techniques: lib });
+    expect(r.results[2]?.ok).toBe(false);
+    expect(r.results[2]?.error).toContain("deferred");
+    expect(hash(a.buf.data)).toBe(hash(b.buf.data));
+    // a deferred call does not consume budget: a later 1-high call still fits
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r2 = c.runOps({ round: 1, calls: [highCall, highCall, { op: "technique:twin", params: {} }, highCall], palette: [], techniques: lib });
+    expect(r2.results.map((x) => x.ok)).toEqual([true, true, false, true]);
+  });
+  it("technique step streams do not collide with neighbouring plain calls", () => {
+    const tl: TechniqueDef[] = [{ name: "two", description: "d", params: [], steps: [{ op: HIGH, params: { v: 0.5 } }, { op: HIGH, params: { v: 0.25 } }] }];
+    const a = new EngineCore({ size: 256, seed: 5 });
+    a.runOps({ round: 1, calls: [{ op: "fill", params: {} }, { op: "fill", params: {} }, { op: "technique:two", params: {} }], palette: [], techniques: tl });
+    // step 1 of technique at origin 2 (v 0.25) vs plain call at origin 3 with same op/params
+    const g1 = a.buf.data[1] as number;
+    const b = new EngineCore({ size: 256, seed: 5 });
+    b.runOps({ round: 1, calls: [{ op: "fill", params: {} }, { op: "fill", params: {} }, { op: "fill", params: {} }, { op: HIGH, params: { v: 0.25 } }], palette: [], techniques: tl });
+    expect(g1).not.toBe(b.buf.data[1]);
+    const c = new EngineCore({ size: 256, seed: 5 });
+    c.runOps({ round: 1, calls: [{ op: "fill", params: {} }, { op: "fill", params: {} }, { op: "technique:two", params: {} }], palette: [], techniques: tl });
+    expect(hash(c.buf.data)).toBe(hash(a.buf.data));
+  });
+  it("surfaces a failing step error with the technique prefix", () => {
+    const tl: TechniqueDef[] = [{ name: "bad", description: "d", params: [], steps: [{ op: "no_such_op", params: {} }] }];
+    const r = new EngineCore({ size: 256, seed: 1 }).runOps({ round: 1, calls: [{ op: "technique:bad", params: {} }], palette: [], techniques: tl });
+    expect(r.results[0]).toMatchObject({ index: 0, ok: false, error: "technique:bad: unknown op: no_such_op" });
+  });
+  it("runs nested techniques", () => {
+    const tl: TechniqueDef[] = [
+      { name: "inner", description: "d", params: ["c"], steps: [{ op: "fill", params: { color: "$c" } }] },
+      { name: "outer", description: "d", params: [], steps: [{ op: "technique:inner", params: { c: "#ff0000" } }] },
+    ];
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r = c.runOps({ round: 1, calls: [{ op: "technique:outer", params: {} }], palette: [], techniques: tl });
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0]?.ok).toBe(true);
+    expect(c.buf.data[0]).toBeCloseTo(1, 5);
+  });
+  it("tolerates non-array techniques", () => {
+    const c = new EngineCore({ size: 256, seed: 1 });
+    const r = c.runOps({ round: 1, calls: [{ op: "technique:x", params: {} }, { op: "fill", params: {} }], palette: [], techniques: undefined as unknown as TechniqueDef[] });
+    expect(r.results[0]?.error).toBe("technique:x: unknown technique: x");
     expect(r.results[1]?.ok).toBe(true);
   });
 });
