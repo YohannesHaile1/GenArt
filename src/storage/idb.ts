@@ -82,8 +82,9 @@ function wrap(db: IDBDatabase): Db {
         const tx = db.transaction(store, mode);
         let result: R;
         tx.oncomplete = () => resolve(result);
-        tx.onerror = () => reject(mapError(tx.error));
-        tx.onabort = () => reject(mapError(tx.error));
+        const fail = (err: unknown) => reject(mapError(err ?? new Error("IndexedDB transaction failed")));
+        tx.onerror = (ev) => fail((ev.target as IDBRequest | null)?.error ?? tx.error);
+        tx.onabort = () => fail(tx.error);
         fn(tx.objectStore(store), (r) => {
           result = r;
         });
