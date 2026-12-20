@@ -7,7 +7,7 @@ const COORD_MAX = 110;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-function num(v: unknown): number | undefined {
+export function coerceNumber(v: unknown): number | undefined {
   if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
   if (typeof v === "string" && v.trim() !== "") {
     const n = Number(v);
@@ -16,7 +16,7 @@ function num(v: unknown): number | undefined {
   return undefined;
 }
 
-function resolveColor(v: unknown, palette: LinearColor[]): LinearColor | undefined {
+function resolveColor(v: unknown, palette: readonly (LinearColor | undefined)[]): LinearColor | undefined {
   if (typeof v !== "string") return undefined;
   const m = /^p([0-7])$/.exec(v);
   if (m) return palette[Number(m[1])];
@@ -33,8 +33,8 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 function point(v: unknown, warn: (m: string) => void, key: string): { x: number; y: number } | undefined {
   if (!isObj(v)) return undefined;
-  const x = num(v.x);
-  const y = num(v.y);
+  const x = coerceNumber(v.x);
+  const y = coerceNumber(v.y);
   if (x === undefined || y === undefined) return undefined;
   const cx = clamp(x, COORD_MIN, COORD_MAX);
   const cy = clamp(y, COORD_MIN, COORD_MAX);
@@ -43,11 +43,11 @@ function point(v: unknown, warn: (m: string) => void, key: string): { x: number;
 }
 
 /** Returns undefined when the value is unusable (caller falls back to the default). */
-function coerce(key: string, def: ParamDef, v: unknown, palette: LinearColor[], warn: (m: string) => void): unknown {
+function coerce(key: string, def: ParamDef, v: unknown, palette: readonly (LinearColor | undefined)[], warn: (m: string) => void): unknown {
   switch (def.type) {
     case "number":
     case "int": {
-      const n = num(v);
+      const n = coerceNumber(v);
       if (n === undefined) return undefined;
       let r = n;
       if (def.min !== undefined) r = Math.max(def.min, r);
@@ -65,7 +65,7 @@ function coerce(key: string, def: ParamDef, v: unknown, palette: LinearColor[], 
       return point(v, warn, key);
     case "rect": {
       if (!isObj(v)) return undefined;
-      const x = num(v.x), y = num(v.y), w = num(v.w), h = num(v.h);
+      const x = coerceNumber(v.x), y = coerceNumber(v.y), w = coerceNumber(v.w), h = coerceNumber(v.h);
       if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined;
       const r = { x: clamp(x, COORD_MIN, COORD_MAX), y: clamp(y, COORD_MIN, COORD_MAX), w: clamp(w, 0, 120), h: clamp(h, 0, 120) };
       if (r.x !== x || r.y !== y || r.w !== w || r.h !== h) warn(`${key}: rect clamped`);
@@ -112,7 +112,7 @@ function coerce(key: string, def: ParamDef, v: unknown, palette: LinearColor[], 
       }
       const out: { t: number; color: LinearColor }[] = [];
       for (const it of items) {
-        const t = isObj(it) ? num(it.t) : undefined;
+        const t = isObj(it) ? coerceNumber(it.t) : undefined;
         const c = isObj(it) ? resolveColor(it.color, palette) : undefined;
         if (t === undefined || !c) {
           warn(`${key}: dropped invalid stop`);
@@ -127,7 +127,7 @@ function coerce(key: string, def: ParamDef, v: unknown, palette: LinearColor[], 
   }
 }
 
-function resolveDefault(def: ParamDef, palette: LinearColor[]): unknown {
+function resolveDefault(def: ParamDef, palette: readonly (LinearColor | undefined)[]): unknown {
   if (def.type === "color") return resolveColor(def.default, palette) ?? ([0, 0, 0] as LinearColor);
   if (def.type === "colors" && Array.isArray(def.default)) {
     return def.default.map((c) => resolveColor(c, palette)).filter((c): c is LinearColor => c !== undefined);
@@ -135,18 +135,18 @@ function resolveDefault(def: ParamDef, palette: LinearColor[]): unknown {
   if (def.type === "stops" && Array.isArray(def.default)) {
     return def.default.flatMap((s: unknown) => {
       const c = isObj(s) ? resolveColor(s.color, palette) : undefined;
-      const t = isObj(s) ? num(s.t) : undefined;
+      const t = isObj(s) ? coerceNumber(s.t) : undefined;
       return c && t !== undefined ? [{ t, color: c }] : [];
     });
   }
-  return def.default;
+  return typeof def.default === "object" && def.default !== null ? structuredClone(def.default) : def.default;
 }
 
 /** Validates raw AI params against a schema. Never throws. Colors resolve to LinearColor; points/rects stay in canvas units. */
 export function validateParams(
   schema: ParamSchema,
   raw: unknown,
-  palette: LinearColor[],
+  palette: readonly (LinearColor | undefined)[],
 ): { params: Record<string, unknown>; warnings: string[] } {
   const warnings: string[] = [];
   const warn = (m: string): void => { warnings.push(m); };

@@ -1,4 +1,51 @@
 import type { Point, Rect, Region } from "../shared/types";
+import { coerceNumber } from "./params";
+
+const MAX_POLY_POINTS = 40;
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+const unit = (v: unknown): number | undefined => {
+  const n = coerceNumber(v);
+  return n === undefined ? undefined : Math.min(100, Math.max(0, n));
+};
+
+/**
+ * Normalises an untrusted region (numeric strings coerced, coordinates clamped to 0..100,
+ * feather clamped to 0..50, polygons truncated to 40 points). Unusable shapes return an error.
+ */
+export function validateRegion(raw: unknown): { region?: Region; error?: string } {
+  if (raw === undefined || raw === null) return { region: { kind: "all" } };
+  if (!isObj(raw)) return { error: "invalid region: not an object" };
+  if (raw.kind === "all") return { region: { kind: "all" } };
+  const f = raw.feather === undefined ? 0 : coerceNumber(raw.feather);
+  const feather = f === undefined ? 0 : Math.min(50, Math.max(0, f));
+  if (raw.kind === "rect" || raw.kind === "ellipse") {
+    const r = raw.rect;
+    if (!isObj(r)) return { error: `invalid region: ${raw.kind} needs a rect` };
+    const x = unit(r.x), y = unit(r.y), w = unit(r.w), h = unit(r.h);
+    if (x === undefined || y === undefined || w === undefined || h === undefined) return { error: `invalid region: ${raw.kind} rect needs numeric x, y, w, h` };
+    return { region: { kind: raw.kind, rect: { x, y, w, h }, feather } };
+  }
+  if (raw.kind === "polygon") {
+    if (!Array.isArray(raw.points)) return { error: "invalid region: polygon needs a points array" };
+    const points: Point[] = [];
+    for (const p of raw.points.slice(0, MAX_POLY_POINTS)) {
+      const x = isObj(p) ? unit(p.x) : undefined;
+      const y = isObj(p) ? unit(p.y) : undefined;
+      if (x !== undefined && y !== undefined) points.push({ x, y });
+    }
+    if (points.length < 3) return { error: "invalid region: polygon needs at least 3 valid points" };
+    return { region: { kind: "polygon", points, feather } };
+  }
+  return { error: `invalid region: unknown kind "${String(raw.kind)}"` };
+}
+
+/**
+ * Feather definition (all region kinds): the total width of the edge transition, in canvas units
+ * measured along the width, centred on the geometric edge (coverage 0.5 at the edge).
+ */
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (t: number): number => { const c = clamp01(t); return c * c * (3 - 2 * c); };
@@ -23,7 +70,7 @@ export function buildMask(region: Region | undefined, w: number, h: number, out:
       return;
     case "polygon":
       polygonMask(region.points, w, h, out);
-      if (feather > 0.25) blur(out, temp, w, h, feather);
+      if (feather > 0.5) blur(out, temp, w, h, feather / 4);
       return;
     default:
       out.fill(0, 0, n);
@@ -118,7 +165,7 @@ function polygonMask(points: Point[], w: number, h: number, out: Float32Array): 
   for (let i = 0; i < w * h; i++) if ((out[i] as number) > 1) out[i] = 1;
 }
 
-/** Two separable box blurs (approximates a Gaussian), radius in pixels, edge-clamped. */
+/** Two separable box blurs (approximates a Gaussian); radius per pass in pixels, edge-clamped. Two passes of radius r give a transition about 4r wide. */
 function blur(data: Float32Array, temp: Float32Array, w: number, h: number, radius: number): void {
   const r = Math.max(1, Math.round(radius));
   for (let pass = 0; pass < 2; pass++) {
