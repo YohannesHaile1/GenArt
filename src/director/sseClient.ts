@@ -5,6 +5,8 @@ export async function* readSse(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
+  let pendingCr = "";
+  let finished = false;
 
   const parse = (block: string): { event: string; data: unknown } | null => {
     let event = "message";
@@ -32,8 +34,13 @@ export async function* readSse(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      buf += decoder.decode(value, { stream: !done });
-      buf = buf.replace(/\r\n?/g, "\n");
+      let text = pendingCr + decoder.decode(value, { stream: !done });
+      pendingCr = "";
+      if (!done && text.endsWith("\r")) {
+        pendingCr = "\r"; // may be the first half of a CRLF split across chunks
+        text = text.slice(0, -1);
+      }
+      buf += text.replace(/\r\n?/g, "\n");
       let idx: number;
       while ((idx = buf.indexOf("\n\n")) >= 0) {
         const ev = parse(buf.slice(0, idx));
@@ -46,7 +53,9 @@ export async function* readSse(
       const ev = parse(buf);
       if (ev) yield ev;
     }
+    finished = true;
   } finally {
+    if (!finished) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
