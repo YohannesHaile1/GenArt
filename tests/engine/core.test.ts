@@ -56,4 +56,44 @@ describe("EngineCore", () => {
     expect(r.results).toHaveLength(2);
     expect(r.results.every((x) => x.ok)).toBe(true);
   });
+  it("keeps palette index alignment around a malformed entry", () => {
+    const c = new EngineCore({ size: 256, seed: 1 });
+    c.fresh("#ffffff");
+    c.runOps({ round: 1, calls: [{ op: "fill", params: { color: "p1" } }], palette: ["#ffffff", "nope", "#ff0000"], techniques: [] });
+    // p1 is malformed: falls back to fill's default (black), not to red.
+    expect(Array.from(c.buf.data.slice(0, 3))).toEqual([0, 0, 0]);
+    c.fresh("#ffffff");
+    c.runOps({ round: 1, calls: [{ op: "fill", params: { color: "p2" } }], palette: ["#ffffff", "nope", "#ff0000"], techniques: [] });
+    expect(c.buf.data[0]).toBeCloseTo(1, 5);
+    expect(c.buf.data[1]).toBeCloseTo(0, 5);
+  });
+  it("survives junk input: one result per call, canvas stays finite and in range", () => {
+    const c = new EngineCore({ size: 256, seed: 3 });
+    const poly = Array.from({ length: 200 }, (_, i) => ({ x: (i * 7) % 130 - 15, y: (i * 11) % 130 - 15 }));
+    const calls = [
+      null,
+      { op: "fill", params: "oops" },
+      { op: "fill", params: { color: "#336699" }, region: { kind: "rect", rect: null } },
+      { op: "fill", params: { color: "#336699" }, region: { kind: "polygon", points: "x" } },
+      { op: "fill", params: { color: "#336699" }, opacity: "0.5" },
+      { op: "fill", params: { color: "#336699" }, blend: "wobble" },
+      { op: "fill", params: { color: "#336699" }, seedOffset: "5" },
+      { op: "fill", params: { color: "#336699" }, region: { kind: "polygon", points: poly, feather: "10" } },
+      { op: 42, params: {} },
+      "fill",
+    ];
+    const r = c.runOps({ round: 1, calls: calls as never, palette: ["#000000"], techniques: [] });
+    expect(r.results).toHaveLength(calls.length);
+    expect(r.results.map((x) => x.index)).toEqual(calls.map((_, i) => i));
+    expect(r.results[0]).toMatchObject({ ok: false, error: "invalid call" });
+    expect(r.results[2]?.ok).toBe(false);
+    expect(r.results[3]?.ok).toBe(false);
+    expect(r.results[7]?.ok).toBe(true);
+    for (const v of c.buf.data) {
+      expect(Number.isFinite(v)).toBe(true);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+    expect(c.runOps({ round: 2, calls: "nope" as never, palette: null as never, techniques: [] }).results).toEqual([]);
+  });
 });

@@ -3,6 +3,7 @@ import { createRng, type Rng } from "../shared/rng";
 import { createNoise } from "../shared/noise";
 import { hexToLinear, type LinearColor } from "../shared/color";
 import { executeCall } from "./execute";
+import { coerceNumber } from "./params";
 import { clearBuffer, createBuffer, ScratchPool, type PixelBuffer } from "./buffer";
 
 export interface RunOpsRequest { round: number; calls: OpCall[]; palette: Color[]; techniques: TechniqueDef[] }
@@ -24,14 +25,27 @@ export class EngineCore {
 
   runOps(req: RunOpsRequest): RunOpsResult {
     const results: OpResult[] = [];
-    const palette: LinearColor[] = [];
-    for (const c of req.palette) {
-      try { palette.push(hexToLinear(c)); } catch { /* skip malformed palette entries */ }
+    const slots: (LinearColor | undefined)[] = [];
+    for (const c of Array.isArray(req?.palette) ? req.palette : []) {
+      try { slots.push(hexToLinear(c)); } catch { slots.push(undefined); }
     }
-    const env = { buf: this.buf, pool: this.pool, noiseFor: (r: Rng) => createNoise(r.fork(0x6e6f)), palette };
-    req.calls.forEach((call, index) => {
-      const rng = this.root.fork(req.round * 1000 + index + (call.seedOffset ?? 0));
-      const result = executeCall(env, call, index, rng);
+    const palette = slots.filter((c): c is LinearColor => c !== undefined);
+    const env = { buf: this.buf, pool: this.pool, noiseFor: (r: Rng) => createNoise(r.fork(0x6e6f)), palette, paletteSlots: slots };
+    const calls: unknown[] = Array.isArray(req?.calls) ? req.calls : [];
+    calls.forEach((raw, index) => {
+      let result: OpResult;
+      try {
+        if (typeof raw !== "object" || raw === null) {
+          result = { index, ok: false, error: "invalid call", ms: 0 };
+        } else {
+          const call = raw as OpCall;
+          const off = coerceNumber(call.seedOffset) ?? 0;
+          const rng = this.root.fork((Number(req.round) || 0) * 1000 + index + off);
+          result = executeCall(env, call, index, rng);
+        }
+      } catch (e) {
+        result = { index, ok: false, error: e instanceof Error ? e.message : String(e), ms: 0 };
+      }
       results.push(result);
       if (!result.ok) return;
       try {

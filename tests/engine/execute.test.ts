@@ -86,4 +86,28 @@ describe("executeCall", () => {
     expect(r).toMatchObject({ index: 3, ok: true });
     expect(buf.data[0]).toBeCloseTo(1, 5);
   });
+  it("fails with a clear error on an unusable region and leaves the canvas alone", () => {
+    const ref = runOp("fill", {}, { opacity: 0 }).buf;
+    const { buf, result } = runOp("fill", { color: "#ffffff" }, { region: { kind: "rect", rect: null } as never });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/^invalid region: /);
+    expect(hashBuf(buf)).toBe(hashBuf(ref));
+  });
+  it("coerces numeric-string region values instead of painting nothing", () => {
+    const { buf, result } = runOp("fill", { color: "#ffffff" }, { region: { kind: "rect", rect: { x: "0", y: "0", w: "50", h: "100" } } as never });
+    expect(result.ok).toBe(true);
+    expect(meanRegion(buf, 2, 2, 30, 62)[0]).toBeCloseTo(1, 5);
+  });
+  it("accepts string opacity and treats infinite opacity as a clamp", () => {
+    const ref = runOp("fill", {}, { opacity: 0 }).buf;
+    const half = runOp("fill", { color: "#ffffff" }, { opacity: "0.5" as never }).buf;
+    expect(half.data[0]).toBeCloseTo(((ref.data[0] as number) + 1) / 2, 5);
+    expect(runOp("fill", { color: "#ffffff" }, { opacity: -Infinity }).buf.data[0]).toBe(ref.data[0]);
+    expect(runOp("fill", { color: "#ffffff" }, { opacity: Infinity }).buf.data[0]).toBeCloseTo(1, 5);
+  });
+  it("reports a non-object call as invalid", () => {
+    const buf = createBuffer(8, 8);
+    const env = { buf, pool: new ScratchPool(8, 8), noiseFor: (r: ReturnType<typeof createRng>) => createNoise(r), palette: [] };
+    expect(executeCall(env, null as never, 2, createRng(1))).toMatchObject({ index: 2, ok: false, error: "invalid call" });
+  });
 });

@@ -110,4 +110,26 @@ describe("validateParams", () => {
     expect(r.params.cs).toEqual([[1, 0, 0], palette[2]]);
     expect(validateParams(s, { b: "yes" }, palette).params.b).toBe(false);
   });
+  it("returns defaults by value, not by reference", () => {
+    const s: ParamSchema = {
+      pts: { type: "points", default: [{ x: 1, y: 2 }], desc: "p" },
+      p: { type: "point", default: { x: 5, y: 5 }, desc: "p" },
+      r: { type: "rect", default: { x: 0, y: 0, w: 1, h: 1 }, desc: "r" },
+    };
+    const a = validateParams(s, {}, palette);
+    (a.params.pts as { x: number }[])[0]!.x = 99;
+    (a.params.pts as unknown[]).push({ x: 0, y: 0 });
+    (a.params.p as { x: number }).x = 99;
+    (a.params.r as { w: number }).w = 99;
+    const b = validateParams(s, {}, palette);
+    expect(b.params.pts).toEqual([{ x: 1, y: 2 }]);
+    expect(b.params.p).toEqual({ x: 5, y: 5 });
+    expect(b.params.r).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+  });
+  it("treats undefined palette slots as missing", () => {
+    const s: ParamSchema = { c: { type: "color", default: "#ffffff", desc: "c" } };
+    const slots = [palette[0], undefined, palette[2]];
+    expect(validateParams(s, { c: "p1" }, slots).params.c).toEqual([1, 1, 1]);
+    expect(validateParams(s, { c: "p2" }, slots).params.c).toEqual(palette[2]);
+  });
 });
