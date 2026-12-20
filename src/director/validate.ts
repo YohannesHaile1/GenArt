@@ -1,5 +1,6 @@
 import { STAGES } from "../shared/types";
 import type {
+import { MAX_POLY_POINTS } from "../engine/region";
   ArtistTurn, BlendMode, OpCall, Point, Rect, Region, Stage, TechniqueDef, TechniqueStep, Verdict,
 } from "../shared/types";
 
@@ -62,7 +63,7 @@ function sanitizeRegion(raw: Rec): Region | string {
   if (kind === "polygon") {
     if (!Array.isArray(raw.points)) return "polygon region has no points";
     const n = raw.points.length;
-    if (n < 3 || n > 40) return `polygon has ${n} points (need 3-40)`;
+    if (n < 3 || n > MAX_POLY_POINTS) return `polygon has ${n} points (need 3-${MAX_POLY_POINTS})`;
     const points: Point[] = [];
     for (const p of raw.points) {
       const x = isRec(p) ? num(p.x) : undefined;

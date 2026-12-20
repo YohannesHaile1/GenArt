@@ -1,7 +1,7 @@
 import type { Point, Rect, Region } from "../shared/types";
 import { coerceNumber } from "./params";
 
-const MAX_POLY_POINTS = 40;
+export const MAX_POLY_POINTS = 40;
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);

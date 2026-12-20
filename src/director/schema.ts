@@ -1,3 +1,4 @@
+import { MAX_POLY_POINTS } from "../engine/region";
 const HEX = "^#[0-9a-fA-F]{6}$";
 const BLEND = ["normal", "multiply", "screen", "overlay", "soft_light", "add", "lighten", "darken"];
 
@@ -17,7 +18,7 @@ const region = {
   properties: {
     kind: { type: "string", enum: ["all", "rect", "ellipse", "polygon"] },
     rect,
-    points: { type: "array", items: point, minItems: 3, maxItems: 40 },
+    points: { type: "array", items: point, minItems: 3, maxItems: MAX_POLY_POINTS },
     feather: { type: "number", minimum: 0, maximum: 50 },
   },
   required: ["kind"],
