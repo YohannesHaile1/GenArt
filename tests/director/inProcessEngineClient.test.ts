@@ -7,7 +7,7 @@ describe("InProcessEngineClient", () => {
     const frames: unknown[] = [];
     c.onFrame((b) => frames.push(b));
     await c.init({ size: 256, seed: 3 });
-    const r = await c.runOps({ round: 1, calls: [{ op: "noise_test", params: {} }], palette: [], techniques: [] });
+    const r = await c.runOps({ round: 1, calls: [{ op: "fill", params: { color: "#336699" } }], palette: [], techniques: [] });
     expect(r.results[0]?.ok).toBe(true);
     expect(typeof r.summary.meanLuma).toBe("number");
     expect(frames).toEqual([null]);
