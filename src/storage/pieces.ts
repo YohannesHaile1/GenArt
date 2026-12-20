@@ -78,6 +78,11 @@ export class IdbPieceStore implements PieceStore {
     });
   }
 
+  /**
+   * Write order: the authoritative record first, then the derived meta row.
+   * A failure in between leaves meta stale; recoverInterrupted scans records
+   * (not meta) and repairs meta, so drift is self-healing.
+   */
   private async write(rec: PieceRecord): Promise<void> {
     await this.db.put("pieces", rec.id, rec);
     await this.db.put("pieceMeta", rec.id, toMeta(rec));
@@ -133,20 +138,20 @@ export class IdbPieceStore implements PieceStore {
 
   delete(id: string): Promise<void> {
     return this.exclusive(async () => {
-      await this.db.delete("pieces", id);
+      // Meta first: the piece leaves list() before its record and blobs go.
       await this.db.delete("pieceMeta", id);
+      await this.db.delete("pieces", id);
       await this.db.deletePrefix("blobs", `piece/${id}/`);
     });
   }
 
   recoverInterrupted(): Promise<number> {
     return this.exclusive(async () => {
-      const metas = await this.db.list<PieceMeta>("pieceMeta");
+      // Scan authoritative records, not meta, so a stale meta row cannot hide a piece.
+      const recs = await this.db.list<PieceRecord>("pieces");
       let count = 0;
-      for (const m of metas) {
-        if (m.endedBy !== "in_progress") continue;
-        const rec = await this.db.get<PieceRecord>("pieces", m.id);
-        if (!rec || rec.endedBy !== "in_progress") continue;
+      for (const rec of recs) {
+        if (rec.endedBy !== "in_progress") continue;
         const last = rec.journal[rec.journal.length - 1];
         rec.journal = [
           ...rec.journal,

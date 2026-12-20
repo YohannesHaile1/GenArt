@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { describe, expect, it } from "vitest";
-import { openDb } from "../../src/storage/idb";
+import { describe, expect, it, vi } from "vitest";
+import { openDb, QuotaError, type Db } from "../../src/storage/idb";
 import { IdbMemoryStore } from "../../src/storage/memory";
+import { onStorageError } from "../../src/storage/pieces";
 import { EMPTY_MEMORY } from "../../src/director/stores";
 
 let n = 0;
@@ -31,6 +32,17 @@ describe("IdbMemoryStore", () => {
     const r = await m.reset();
     expect(r).toEqual({ version: 4, notes: "", techniques: [], pieceCount: 0 });
     expect(await m.read()).toEqual(r);
+    db.close();
+  });
+
+  it("commit reports quota failure via onStorageError", async () => {
+    const db = await openDb(name());
+    const failing: Db = { ...db, put: () => Promise.reject(new QuotaError()) };
+    const cb = vi.fn();
+    const off = onStorageError(cb);
+    await expect(new IdbMemoryStore(failing).commit(EMPTY_MEMORY)).rejects.toBeInstanceOf(QuotaError);
+    off();
+    expect(cb).toHaveBeenCalledTimes(1);
     db.close();
   });
 });
