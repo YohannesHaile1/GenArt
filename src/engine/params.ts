@@ -57,8 +57,10 @@ function coerce(key: string, def: ParamDef, v: unknown, palette: readonly (Linea
     }
     case "bool":
       return typeof v === "boolean" ? v : undefined;
-    case "enum":
-      return typeof v === "string" && def.enum?.includes(v) ? v : undefined;
+    case "enum": {
+      const s = typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined;
+      return s !== undefined && def.enum?.includes(s) ? s : undefined;
+    }
     case "color":
       return resolveColor(v, palette);
     case "point":
