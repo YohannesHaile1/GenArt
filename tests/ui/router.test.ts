@@ -39,3 +39,10 @@ describe("router", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("malformed hash", () => {
+  it("falls back to studio", () => {
+    expect(parseRoute("#/piece/%E0%A4%A")).toEqual({ name: "studio" });
+    expect(parseRoute("#/studio?rerun=%E0%A4%A")).toEqual({ name: "studio" });
+  });
+});

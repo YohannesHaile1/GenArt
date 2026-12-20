@@ -1,4 +1,5 @@
 import type { ArtistBackend, HealthStatus } from "../director/backend";
+import { sanitizeSettings } from "./settingsSanitize";
 import { DEFAULT_SETTINGS, type Effort, type GenerationSettings } from "../shared/types";
 import { clear, h } from "./dom";
 import { fmtTokens } from "./format";
@@ -31,11 +32,7 @@ export function renderSettings(root: HTMLElement, deps: SettingsDeps): void {
       deps.settings.load().catch(() => ({ ...DEFAULT_SETTINGS, seed: 0 }) as GenerationSettings),
       deps.backend.health().catch((): HealthStatus => ({ ok: false, loggedIn: false, authMode: "unknown", models: [] })),
     ]);
-    const cur: Editable = {
-      timeBudgetSec: loaded.timeBudgetSec, roundBudget: loaded.roundBudget, usageBudgetTokens: loaded.usageBudgetTokens,
-      canvasSize: loaded.canvasSize, exportSize: loaded.exportSize, snapshotEvery: loaded.snapshotEvery,
-      model: loaded.model, effort: loaded.effort,
-    };
+    const cur: Editable = sanitizeSettings(loaded);
 
     const range = (min: number, max: number, step: number, get: () => number, set: (n: number) => void, show: (n: number) => string): [HTMLInputElement, HTMLElement] => {
       const out = h("output", { class: "range-out" }, show(get()));

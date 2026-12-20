@@ -1,7 +1,7 @@
 import type { ArtistBackend, HealthStatus } from "../director/backend";
-import { DEFAULT_SETTINGS, type GenerationSettings } from "../shared/types";
 import { h } from "./dom";
 import { startRouter, type Route } from "./router";
+import { sanitizeSettings } from "./settingsSanitize";
 import { renderSettings, type SettingsDeps } from "./settingsView";
 import { mountShell } from "./shell";
 
@@ -23,9 +23,9 @@ const settings: SettingsDeps["settings"] = {
   async load() {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      return { ...DEFAULT_SETTINGS, seed: 0, ...(raw ? (JSON.parse(raw) as Partial<GenerationSettings>) : {}) };
+      return { ...sanitizeSettings(raw ? JSON.parse(raw) : null), seed: 0 };
     } catch {
-      return { ...DEFAULT_SETTINGS, seed: 0 };
+      return { ...sanitizeSettings(null), seed: 0 };
     }
   },
   async save(s) {

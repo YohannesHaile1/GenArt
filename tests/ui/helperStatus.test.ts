@@ -54,4 +54,33 @@ describe("helper status", () => {
     expect(health.mock.calls.length).toBe(base + 3);
     vi.useRealTimers();
   });
+  it("shows Checking before the first result", () => {
+    const el = document.createElement("div");
+    const m = mountHelperStatus(el, { health: () => new Promise<HealthStatus>(() => {}) });
+    expect(el.textContent).toContain("Checking");
+    m.dispose();
+  });
+  it("times out a hung helper and does not stack polls", async () => {
+    vi.useFakeTimers();
+    const el = document.createElement("div");
+    const health = vi.fn(() => new Promise<HealthStatus>(() => {}));
+    const m = mountHelperStatus(el, { health }, { intervalMs: 1000, timeoutMs: 4000 });
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain("Checking");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(el.textContent).toContain("Helper not responding");
+    expect(el.querySelector(".status-dot")?.className).toContain("bad");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(health.mock.calls.length).toBeGreaterThan(1);
+    m.dispose();
+    vi.useRealTimers();
+  });
+  it("tells the user to run npm run studio", async () => {
+    const el = document.createElement("div");
+    const m = mountHelperStatus(el, backendWith({ ok: false, loggedIn: false }));
+    await m.refresh();
+    expect(el.querySelector("[title]")?.getAttribute("title")).toContain("npm run studio");
+    m.dispose();
+  });
 });
