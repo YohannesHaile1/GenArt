@@ -1,35 +1,12 @@
 import type { CanvasSummary, Color, OpCall, OpResult, TechniqueDef } from "../shared/types";
 import { createRng, type Rng } from "../shared/rng";
 import { createNoise } from "../shared/noise";
-import { hexToLinear } from "../shared/color";
+import { hexToLinear, type LinearColor } from "../shared/color";
+import { executeCall } from "./execute";
 import { clearBuffer, createBuffer, ScratchPool, type PixelBuffer } from "./buffer";
 
 export interface RunOpsRequest { round: number; calls: OpCall[]; palette: Color[]; techniques: TechniqueDef[] }
 export interface RunOpsResult { results: OpResult[]; summary: CanvasSummary }
-
-interface OpContext { buf: PixelBuffer; pool: ScratchPool; rng: Rng; call: OpCall }
-type OpFn = (ctx: OpContext) => void;
-
-/** Temporary op: fills the canvas with colored fbm noise. Removed in P2-T1. */
-const noise_test: OpFn = ({ buf, rng }) => {
-  const noise = createNoise(rng.fork(1));
-  const ox = rng.range(0, 100);
-  const oy = rng.range(0, 100);
-  const hue = [rng.next(), rng.next(), rng.next()];
-  const { width: w, height: h, data } = buf;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const v = noise.fbm(ox + (x / w) * 4, oy + (y / h) * 4, 4) * 0.5 + 0.5;
-      const i = (y * w + x) * 4;
-      data[i] = Math.min(1, v * (0.3 + (hue[0] as number)));
-      data[i + 1] = Math.min(1, v * (0.3 + (hue[1] as number)));
-      data[i + 2] = Math.min(1, v * (0.3 + (hue[2] as number)));
-      data[i + 3] = 1;
-    }
-  }
-};
-
-const OPS: Record<string, OpFn | undefined> = { noise_test };
 
 export class EngineCore {
   readonly buf: PixelBuffer;
@@ -47,21 +24,16 @@ export class EngineCore {
 
   runOps(req: RunOpsRequest): RunOpsResult {
     const results: OpResult[] = [];
+    const palette: LinearColor[] = [];
+    for (const c of req.palette) {
+      try { palette.push(hexToLinear(c)); } catch { /* skip malformed palette entries */ }
+    }
+    const env = { buf: this.buf, pool: this.pool, noiseFor: (r: Rng) => createNoise(r.fork(0x6e6f)), palette };
     req.calls.forEach((call, index) => {
-      const fn = Object.prototype.hasOwnProperty.call(OPS, call.op) ? OPS[call.op] : undefined;
-      if (!fn) {
-        results.push({ index, ok: false, error: `unknown op: ${call.op}`, ms: 0 });
-        return;
-      }
-      const t0 = performance.now();
-      try {
-        const rng = this.root.fork(req.round * 1000 + index + (call.seedOffset ?? 0));
-        fn({ buf: this.buf, pool: this.pool, rng, call });
-      } catch (e) {
-        results.push({ index, ok: false, error: e instanceof Error ? e.message : String(e), ms: performance.now() - t0 });
-        return;
-      }
-      results.push({ index, ok: true, ms: performance.now() - t0 });
+      const rng = this.root.fork(req.round * 1000 + index + (call.seedOffset ?? 0));
+      const result = executeCall(env, call, index, rng);
+      results.push(result);
+      if (!result.ok) return;
       try {
         this.onFrame?.(this.buf);
       } catch (e) {
