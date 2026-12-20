@@ -2,6 +2,7 @@ import { coerceNumber } from "./params";
 import type { OpCall, Rect, Region, TechniqueDef, TechniqueStep } from "../shared/types";
 
 export const MAX_HIGH_COST_PER_ROUND = 3;
+export const MAX_EXPANDED_OPS = 16;
 const PREFIX = "technique:";
 
 export interface Expanded { calls: OpCall[]; error?: string }
@@ -79,7 +80,7 @@ function resolveStep(step: TechniqueStep, caller: OpCall, def: TechniqueDef, ind
 
 export function expandCall(call: OpCall, library: TechniqueDef[], opts?: { maxDepth?: number; maxOps?: number }): Expanded {
   const maxDepth = opts?.maxDepth ?? 3;
-  const maxOps = opts?.maxOps ?? 16;
+  const maxOps = opts?.maxOps ?? MAX_EXPANDED_OPS;
   const lib = Array.isArray(library) ? library : [];
   if (!call || typeof call !== "object" || typeof call.op !== "string" || !call.op.startsWith(PREFIX)) return { calls: [call] };
   const out: OpCall[] = [];
