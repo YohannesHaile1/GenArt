@@ -183,3 +183,19 @@ describe("techniques and high-cost cap", () => {
     expect(r.results[1]?.ok).toBe(true);
   });
 });
+
+describe("EngineCore look baseline", () => {
+  it("only markLook advances the changedSinceLast baseline", () => {
+    const core = new EngineCore({ size: 256, seed: 1 });
+    expect(core.hasBaseline()).toBe(false);
+    core.summary({ markLook: true });
+    expect(core.hasBaseline()).toBe(true);
+    core.fresh("#ffffff");
+    const a = core.summary().changedSinceLast;
+    const b = core.summary().changedSinceLast;
+    expect(a).toBeGreaterThan(0.5);
+    expect(b).toBe(a);
+    core.summary({ markLook: true });
+    expect(core.summary().changedSinceLast).toBe(0);
+  });
+});
