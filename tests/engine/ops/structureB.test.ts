@@ -160,3 +160,18 @@ describe("robustness", () => {
     }
   });
 });
+
+describe("scatter cost and determinism", () => {
+  it("worst case (2000 dots, sizeMax 20, glow) at 256^2 stays well under budget", () => {
+    const t0 = performance.now();
+    runOp("scatter", { count: 2000, sizeMin: 20, sizeMax: 20, glow: 1 }, { size: 256, init: black });
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+  it("scatter and blob_cluster are deterministic per seed and differ across seeds", () => {
+    for (const op of ["scatter", "blob_cluster"]) {
+      const h = (seed: number): string => hashBuf(runOp(op, {}, { size: 64, seed, init: black }).buf);
+      expect(h(7)).toBe(h(7));
+      expect(h(7)).not.toBe(h(8));
+    }
+  });
+});
