@@ -5,17 +5,26 @@ import { createCanvasView } from "../canvasView";
 import { h } from "../dom";
 import { go } from "../router";
 import { createDebugPanel } from "../debugPanel";
+import { clearActiveRun, getActiveRun, registerRun, subscribeRun } from "./activeRun";
 import { createFilmstrip } from "./filmstrip";
 import { showFinished } from "./finishedPanel";
 import { createHeader } from "./header";
 import { createJournalView } from "./journalView";
-import { showLightbox } from "./lightbox";
+import { helperFixText } from "./helperNotice";
+import { closeLightbox, showLightbox } from "./lightbox";
 import { showPaused } from "./pausedOverlay";
 import { createPromptForm } from "./promptForm";
 import { createStageMeter } from "./stageMeter";
 
 const HEALTH_POLL_MS = 15000;
-const EVENT_TYPES = ["journal", "thought_delta", "progress", "frame", "paused", "canvas", "ended", "debug"] as const;
+const HEALTH_TIMEOUT_MS = 4000;
+const NO_HEALTH = { ok: false, loggedIn: false, models: [] as string[] };
+
+async function healthWithTimeout(services: AppServices): Promise<{ ok: boolean; loggedIn: boolean; models: string[] }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof NO_HEALTH>((r) => { timer = setTimeout(() => r(NO_HEALTH), HEALTH_TIMEOUT_MS); });
+  try { return await Promise.race([services.backend.health(), timeout]); } catch { return NO_HEALTH; } finally { clearTimeout(timer); }
+}
 
 /** `?debug` in the query string or in the hash's query part turns the debug panel on. */
 function debugEnabled(): boolean {
@@ -27,7 +36,6 @@ function debugEnabled(): boolean {
 export function mountStudio(root: HTMLElement, services: AppServices, opts: { rerun?: string } = {}): { dispose(): void } {
   let disposed = false;
   let handle: PieceHandle | null = null;
-  let detach: (() => void) | null = null;
   let form: ReturnType<typeof createPromptForm> | null = null;
   let helperReady = false;
   let removePaused: (() => void) | null = null;
@@ -38,6 +46,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
   const header = createHeader(() => handle?.stop());
   const meter = createStageMeter();
   const notice = h("p", { class: "studio-notice muted", role: "status" });
+  const helperFix = h("p", { class: "helper-fix studio-notice", role: "status" });
   const canvasHost = h("div", { class: "canvas-wrap" });
   const formHost = h("div", { class: "form-host" }, h("p", { class: "muted" }, "Loading…"));
   const journalHost = h("div", { class: "journal" }, journal.el);
@@ -50,7 +59,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
     { class: "studio" },
     h("div", { class: "studio-top" }, meter.el, header.el),
     h("div", { class: "studio-canvas" }, canvasHost, overlayHost, notice),
-    h("div", { class: "studio-side" }, formHost, journalHost),
+    h("div", { class: "studio-side" }, helperFix, formHost, journalHost),
     filmHost,
     debug?.el,
   );
@@ -102,6 +111,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
       case "ended": {
         removePaused?.();
         removePaused = null;
+        journal.settleLive();
         header.setRunning(false);
         meter.finish(ev.record.verdict?.reason ?? `Ended: ${ev.record.endedBy}`);
         const rec = ev.record;
@@ -116,7 +126,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
               .then((r) => { if (!disposed) begin(r.prompt, r.settings, r.rerunOf); })
               .catch((e: unknown) => { notice.textContent = `Could not rerun: ${e instanceof Error ? e.message : String(e)}`; });
           },
-          newPiece: () => { clearOverlays(); meter.set(null); },
+          newPiece: () => { clearActiveRun(); clearOverlays(); meter.set(null); },
           openInGallery: () => go({ name: "piece", id: rec.id }),
         });
         form?.setEnabled(true);
@@ -129,8 +139,6 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
 
   const begin = (prompt: string, settings: GenerationSettings, rerunOf?: string): void => {
     notice.textContent = "";
-    detach?.();
-    detach = null;
     resetPanels();
     form?.setEnabled(false);
     meter.set(null);
@@ -143,30 +151,51 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
       return;
     }
     handle = h2;
+    registerRun(h2);
     header.setRunning(true);
-    const listeners = EVENT_TYPES.map((t) => {
-      const fn = (e: Event): void => onEvent((e as CustomEvent<DirectorEvent>).detail);
-      h2.events.addEventListener(t, fn);
-      return () => h2.events.removeEventListener(t, fn);
-    });
-    detach = () => { listeners.forEach((off) => off()); };
-    h2.done.catch((e: unknown) => {
-      if (disposed) return;
-      notice.textContent = `The piece failed: ${e instanceof Error ? e.message : String(e)}`;
-      header.setRunning(false);
-      form?.setEnabled(true);
-    });
   };
 
   const checkHelper = async (): Promise<void> => {
-    try {
-      const s = await services.backend.health();
-      helperReady = s.ok && s.loggedIn;
-    } catch {
-      helperReady = false;
-    }
-    if (!disposed) form?.setHelperReady(helperReady);
+    const s = await healthWithTimeout(services);
+    if (disposed) return;
+    helperReady = s.ok && s.loggedIn;
+    helperFix.textContent = helperFixText(s);
+    form?.setHelperReady(helperReady);
   };
+
+  // The rerun request is one-shot: drop it from the URL so reload/Back can't start another.
+  const rerunId = opts.rerun;
+  if (rerunId) history.replaceState(null, "", "#/studio");
+
+  const unsubscribe = subscribeRun({
+    event: onEvent,
+    fail: (message) => {
+      if (disposed) return;
+      notice.textContent = `The piece failed: ${message}`;
+      header.setRunning(false);
+      handle = null;
+      form?.setEnabled(true);
+    },
+  });
+
+  // Reattach to a piece that kept running (or just ended) while another page was open.
+  const existing = getActiveRun();
+  if (existing) {
+    if (existing.running) { handle = existing.handle; header.setRunning(true); }
+    journal.setInstant(true);
+    for (const ev of [...existing.history]) onEvent(ev);
+    journal.flush();
+    journal.setInstant(false);
+    if (existing.bitmap) {
+      const bmp = existing.bitmap;
+      if (typeof createImageBitmap === "function") void createImageBitmap(bmp).then((c) => { if (disposed) c.close(); else canvas.draw(c); }).catch(() => {});
+      else canvas.draw(bmp);
+    }
+    if (existing.failure) {
+      notice.textContent = `The piece failed: ${existing.failure}`;
+      header.setRunning(false);
+    }
+  }
 
   void (async () => {
     let loadError = "";
@@ -174,16 +203,19 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
       loadError = `Could not load settings (${e instanceof Error ? e.message : String(e)}); using defaults.`;
       return { ...DEFAULT_SETTINGS, seed: 0 };
     });
-    const health = await services.backend.health().catch(() => ({ ok: false, loggedIn: false, models: [] as string[] }));
+    const health = await healthWithTimeout(services);
     if (disposed) return;
     helperReady = health.ok && health.loggedIn;
+    helperFix.textContent = helperFixText(health);
     form = createPromptForm({ defaults, models: health.models, onSubmit: (p, s) => begin(p, s) });
     form.setHelperReady(helperReady);
+    if (handle) form.setEnabled(false);
     formHost.replaceChildren(form.el);
     if (loadError) notice.textContent = loadError;
-    if (opts.rerun) {
+    if (rerunId) {
+      if (handle) { notice.textContent = "A piece is already running; stop it before starting a rerun."; return; }
       try {
-        const r = await services.rerunSettings(opts.rerun);
+        const r = await services.rerunSettings(rerunId);
         if (!disposed) begin(r.prompt, r.settings, r.rerunOf);
       } catch (e) {
         notice.textContent = `Could not rerun: ${e instanceof Error ? e.message : String(e)}`;
@@ -198,10 +230,9 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
     dispose() {
       disposed = true;
       clearInterval(poll);
-      detach?.();
-      detach = null;
-      handle?.stop();
+      unsubscribe();
       handle = null;
+      closeLightbox();
       clearOverlays();
       journal.dispose();
       filmstrip.dispose();

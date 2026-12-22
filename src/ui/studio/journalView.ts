@@ -12,6 +12,10 @@ export interface JournalView {
   frameBlob(frameId: string, blob: Blob): void;
   /** Apply queued DOM updates now (normally done once per animation frame). */
   flush(): void;
+  /** While true, thoughts appear at once instead of typing out (used when replaying history). */
+  setInstant(on: boolean): void;
+  /** Turn any still-streaming thought lines into plain lines (no caret); call when the piece ends. */
+  settleLive(): void;
   dispose(): void;
 }
 
@@ -20,6 +24,7 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function createJournalView(o: { typewriterCps?: number; readOnly?: boolean } = {}): JournalView {
   const cps = o.typewriterCps ?? 40;
+  let instant = false;
   const list = h("div", { class: "journal-list", role: "log", "aria-live": "polite" });
   const pill = h("button", { type: "button", class: "jump-latest", hidden: true, on: { click: () => { follow = true; toBottom(); pill.hidden = true; } } }, "↓ jump to latest");
   const el = h("div", { class: "journal-view" }, list, pill);
@@ -64,7 +69,7 @@ export function createJournalView(o: { typewriterCps?: number; readOnly?: boolea
   const line = (kind: string, ...kids: (Node | string)[]): HTMLElement => h("div", { class: `j-entry j-${kind}` }, ...kids);
 
   const typeOut = (target: HTMLElement, text: string): void => {
-    if (o.readOnly || cps <= 0) { target.textContent = text; return; }
+    if (o.readOnly || instant || cps <= 0) { target.textContent = text; return; }
     let i = 0;
     const step = Math.max(1, Math.round(cps / 20));
     const timer = setInterval(() => {
@@ -163,11 +168,17 @@ export function createJournalView(o: { typewriterCps?: number; readOnly?: boolea
       schedule();
     },
     frameBlob(frameId, blob) {
+      if (disposed) return;
       frameBlobs.set(frameId, blob);
       const slot = frameSlots.get(frameId);
       if (slot) attachThumb(slot, blob);
     },
     flush,
+    setInstant(on) { instant = on; },
+    settleLive() {
+      for (const l of live.values()) l.node.querySelector(".caret")?.remove();
+      live.clear();
+    },
     dispose() {
       disposed = true;
       if (scheduled !== null) {
