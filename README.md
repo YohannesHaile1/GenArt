@@ -58,7 +58,7 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P3-T1 Agent SDK spike | ✅ merged |
 | P3-T2 Helper utilities | ✅ merged |
 | P3-T3 Session manager & Vite plugin | ✅ merged |
-| P3-T4 HelperBackend client & live test | 🟡 built (commit `3e25291` on `worktree-agent-a6f9e20b484be02a7`), in review |
+| P3-T4 HelperBackend client & live test | ✅ merged; live test passes (after dropping `$schema` from the turn schema) |
 | P4-T1 Stores, budgets, schema, validation | ✅ merged |
 | P4-T2 Prompts | ✅ merged |
 | P4-T3 Director round loop | 🔵 in progress (restarted 2026-12-21 from `d33f558`) |
@@ -73,9 +73,9 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ waiting on everything |
 
-**21 of 30 merged.** At the last merge (P7-T1), all 611 tests passed, and typecheck and build were clean.
+**22 of 30 merged.** At the last merge (P3-T4 + schema fix), all 622 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
-1. P3-T4 is in review; P4-T3 is being built. For each: fix any Critical or Important review findings, then merge. After P3-T4 merges, run its live test once (`npm run test:live`; it uses a little subscription usage).
+1. P4-T3 is being built. When it reports: review, fix any Critical or Important findings, merge. 
 2. Then work through the chain: P4-T4 → P5-T2 → P5-T3 → P6-T2 → P6-T3 → P6-T4 → P7-T2.
