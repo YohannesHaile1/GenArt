@@ -5,7 +5,9 @@ import { InProcessEngineClient } from "../../src/director/inProcessEngineClient"
 import { InMemoryMemoryStore, InMemoryPieceStore } from "../../src/director/stores";
 import { FakeClock } from "../../src/director/clock";
 import { DEFAULT_SETTINGS, type GenerationSettings, type JournalEntry, type PieceRecord } from "../../src/shared/types";
-import { happyTurns, t } from "./fixtures";
+import { createReflect } from "../../src/director/reflect";
+import { compositionNudge } from "../../src/director/prompts";
+import { happyTurns, memoryWith, PALETTE, SKY, t } from "./fixtures";
 
 const EVENT_TYPES = ["journal", "thought_delta", "progress", "frame", "paused", "canvas", "ended"] as const;
 
@@ -18,6 +20,7 @@ interface Setup {
   reflect?: ReflectFn;
   rerunOf?: string;
   engine?: InProcessEngineClient;
+  memory?: InMemoryMemoryStore;
 }
 
 function run(o: Setup) {
@@ -25,7 +28,7 @@ function run(o: Setup) {
   const backend = new FakeBackend(o.script, { clock });
   const engine = o.engine ?? new InProcessEngineClient();
   const store = new InMemoryPieceStore();
-  const memory = new InMemoryMemoryStore();
+  const memory = o.memory ?? new InMemoryMemoryStore();
   const deps = { engine, backend, store, memory, clock, ...(o.reflect ? { reflect: o.reflect } : {}) };
   const director = new Director(deps);
   const settings: GenerationSettings = { ...DEFAULT_SETTINGS, seed: 7, ...o.settings };
@@ -37,7 +40,7 @@ function run(o: Setup) {
   const turns = (): Msg[] => backend.calls.filter((c) => c.kind === "turn").map((c) => (c.payload as { msg: Msg }).msg);
   const opens = () => backend.calls.filter((c) => c.kind === "open").map((c) => c.payload as { systemPrompt: string; schema: object });
   const paused = (): Paused[] => events.filter((e): e is Paused => e.type === "paused");
-  return { clock, backend, engine, store, handle, events, turns, opens, paused, isSettled: () => settled };
+  return { clock, backend, engine, store, memory, handle, events, turns, opens, paused, isSettled: () => settled };
 }
 
 /** Let the Director run until cond() holds (only real macrotask ticks; fake time does not move). */
@@ -392,5 +395,175 @@ describe("Director — frames", () => {
     const rec = await h.handle.done;
     expect(rec.frameIds).toHaveLength(0);
     expect(h.events.filter((e) => e.type === "frame")).toHaveLength(0);
+  });
+});
+
+/** An in-process engine that records the order of snapshot and dispose calls. */
+class SpyEngine extends InProcessEngineClient {
+  readonly log: string[] = [];
+  override async snapshot(o: { size: number; format: "jpeg" | "png"; quality?: number }): Promise<Blob> {
+    this.log.push(`snapshot:${o.format}`);
+    return super.snapshot(o);
+  }
+  override dispose(): void {
+    this.log.push("dispose");
+    super.dispose();
+  }
+}
+
+describe("Director — engine disposal", () => {
+  const disposedLast = (e: SpyEngine): void => {
+    expect(e.log.filter((x) => x === "dispose")).toHaveLength(1);
+    expect(e.log.at(-1)).toBe("dispose");
+    expect(e.log).toContain("snapshot:png"); // the final PNG was taken before the engine went away
+  };
+  it("disposes the engine once, after the final PNG and the reflection, when the artist finishes", async () => {
+    const engine = new SpyEngine();
+    let disposedDuringReflect: boolean | null = null;
+    const reflect: ReflectFn = async () => { disposedDuringReflect = engine.log.includes("dispose"); return { usage: null }; };
+    const h = run({ script: ok(happyTurns()), engine, reflect });
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("artist");
+    expect(disposedDuringReflect).toBe(false);
+    disposedLast(engine);
+  });
+  it("disposes the engine once when the user stops mid-turn", async () => {
+    const engine = new SpyEngine();
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { turn: h6[2], delayMs: 60_000 }], engine });
+    await until(() => h.turns().length === 3);
+    h.handle.stop();
+    expect((await h.handle.done).endedBy).toBe("user_stop");
+    h.handle.stop();
+    disposedLast(engine);
+  });
+  it("disposes the engine once when the piece ends with an error", async () => {
+    const engine = new SpyEngine();
+    const h = run({ script: [...ok(happyTurns().slice(0, 1)), { error: "network" }], engine });
+    await until(() => h.paused().length === 1);
+    h.handle.end();
+    expect((await h.handle.done).endedBy).toBe("error");
+    disposedLast(engine);
+  });
+  it("still disposes the engine when the final PNG export throws", async () => {
+    const engine = new SpyEngine();
+    const orig = engine.snapshot.bind(engine);
+    engine.snapshot = async (o) => { if (o.format === "png") { engine.log.push("snapshot:png"); throw new Error("encode failed"); } return orig(o); };
+    const h = run({ script: ok(happyTurns()), engine });
+    const rec = await h.handle.done;
+    expect(rec.finalImageId).toBeNull();
+    disposedLast(engine);
+  });
+});
+
+describe("Director — stop during a catch-up", () => {
+  it("a stop while the catch-up image is being taken ends the piece before any AI turn is sent", async () => {
+    const engine = new InProcessEngineClient();
+    const script: FakeStep[] = [
+      ...ok([t("interpret", { palette: PALETTE, ops: [SKY] }), t("interpret")]),
+      { error: "aborted", message: "gone" },
+      ...ok([t("interpret"), t("compose"), t("refine", { finish: { verdict: { rating: 3, reason: "ok" } } })]),
+    ];
+    const h = run({ script, engine });
+    await until(() => h.paused().length === 1);
+    const orig = engine.snapshot.bind(engine);
+    let stoppedInSnapshot = false;
+    engine.snapshot = async (o) => {
+      if (!stoppedInSnapshot) { stoppedInSnapshot = true; h.handle.stop(); }
+      return orig(o);
+    };
+    h.handle.retry();
+    const rec = await h.handle.done;
+    expect(stoppedInSnapshot).toBe(true);
+    expect(rec.endedBy).toBe("user_stop");
+    expect(h.turns()).toHaveLength(3); // the catch-up turn was never sent
+    expect(h.events.filter((e) => e.type === "ended")).toHaveLength(1);
+  });
+});
+
+describe("Director — stop and time limit during reflection", () => {
+  const REFLECTION = { reflection: "r", notes: "new notes", keepTechniques: [], retireTechniques: [] };
+  const slowReflect = (): FakeStep[] => [...ok(happyTurns()), { turn: REFLECTION, delayMs: 600_000 }];
+  const reflectTurnStarted = (h: ReturnType<typeof run>) => () => h.turns().length === 7;
+
+  it("announces the reflection in the journal before it starts", async () => {
+    const h = run({ script: [...ok(happyTurns()), { turn: REFLECTION }], reflect: createReflect() });
+    const rec = await h.handle.done;
+    const i = h.events.findIndex((e) => e.type === "journal" && e.entry.kind === "notice" && /reflecting/i.test(e.entry.text));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(i).toBeLessThan(h.events.findIndex((e) => e.type === "ended"));
+    expect(rec.journal.some((e) => e.kind === "notice" && /reflecting/i.test(e.text))).toBe(true);
+    expect((await h.memory.read()).notes).toBe("new notes");
+  });
+
+  it("stop() during the reflection interrupts its turn, ends promptly, keeps the old notes and saves the record", async () => {
+    const memory = new InMemoryMemoryStore(memoryWith("old notes"));
+    const h = run({ script: slowReflect(), reflect: createReflect(), memory });
+    await until(reflectTurnStarted(h));
+    const reflectSession = (h.backend.calls.filter((c) => c.kind === "turn").at(-1)?.payload as { session: { id: string } }).session;
+    h.handle.stop();
+    h.handle.stop();
+    const rec = await h.handle.done; // no clock advance needed
+    h.handle.stop();
+    const interrupts = h.backend.calls.filter((c) => c.kind === "interrupt");
+    expect(interrupts).toHaveLength(1);
+    expect(interrupts[0]?.payload).toEqual(reflectSession);
+    expect(rec.endedBy).toBe("artist");
+    expect(rec.verdict?.rating).toBe(4);
+    expect(rec.journal.some((e) => e.kind === "notice" && /reflection stopped/i.test(e.text))).toBe(true);
+    const saved = await h.store.get(rec.id);
+    expect(saved?.endedBy).toBe("artist");
+    expect(saved?.journal.some((e) => e.kind === "notice" && /reflection stopped/i.test(e.text))).toBe(true);
+    const mem = await h.memory.read();
+    expect(mem.notes).toBe("old notes");
+    expect(mem.pieceCount).toBe(3); // the technique merge and piece count still happen
+    expect(h.events.filter((e) => e.type === "ended")).toHaveLength(1);
+  });
+
+  it("a reflection that takes longer than 60 s is interrupted and reported as a memory update failure", async () => {
+    const memory = new InMemoryMemoryStore(memoryWith("old notes"));
+    const h = run({ script: slowReflect(), reflect: createReflect(), memory });
+    await until(reflectTurnStarted(h));
+    h.clock.advance(59_999);
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    expect(h.isSettled()).toBe(false);
+    h.clock.advance(1);
+    const rec = await h.handle.done;
+    expect(h.backend.calls.filter((c) => c.kind === "interrupt")).toHaveLength(1);
+    const warn = rec.journal.filter((e) => e.kind === "notice" && e.level === "warn" && e.text.startsWith("Memory update failed:"));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]?.kind === "notice" && warn[0].text).toMatch(/timed out/);
+    expect((await h.memory.read()).notes).toBe("old notes");
+    expect((await h.store.get(rec.id))?.journal.some((e) => e.kind === "notice" && /timed out/.test(e.text))).toBe(true);
+    expect(h.events.filter((e) => e.type === "ended")).toHaveLength(1);
+  });
+
+  it("a reflect function that ignores the abort signal still cannot hold the piece open past a stop", async () => {
+    const reflect: ReflectFn = () => new Promise(() => {}); // never settles
+    const h = run({ script: ok(happyTurns()), reflect });
+    await until(() => h.events.some((e) => e.type === "journal" && e.entry.kind === "notice" && /reflecting/i.test(e.entry.text)));
+    h.handle.stop();
+    for (let i = 0; i < 100 && !h.isSettled(); i++) { h.clock.advance(1_000); await new Promise((r) => setImmediate(r)); }
+    const rec = await h.handle.done;
+    expect(h.clock.now()).toBeLessThanOrEqual(10_000); // a short grace, not the 60 s limit
+    expect(rec.endedBy).toBe("artist");
+    expect(rec.journal.some((e) => e.kind === "notice" && /reflection stopped/i.test(e.text))).toBe(true);
+    expect(h.events.filter((e) => e.type === "ended")).toHaveLength(1);
+  });
+});
+
+describe("Director — seeded composition nudge", () => {
+  it("puts the piece seed's composition line in the system prompt, the same for both sessions of a piece", async () => {
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { error: "aborted", message: "gone" }, ...ok(h6.slice(2))], settings: { seed: 7 } });
+    await until(() => h.paused().length === 1);
+    h.handle.retry();
+    await h.handle.done;
+    const [a, b] = h.opens();
+    expect(a?.systemPrompt).toContain(compositionNudge(7));
+    expect(b?.systemPrompt).toBe(a?.systemPrompt);
+    const other = run({ script: ok(happyTurns()), settings: { seed: 8 } });
+    await other.handle.done;
+    expect(other.opens()[0]?.systemPrompt).toContain(compositionNudge(8));
   });
 });
