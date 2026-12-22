@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../src/engine/ops";
 import { getOp, listOps } from "../../src/engine/registry";
-import { buildCatchUpMessage, buildRoundMessage, buildSystemPrompt, catalogLine, type RoundInfo } from "../../src/director/prompts";
+import { buildCatchUpMessage, buildRoundMessage, buildSystemPrompt, catalogLine, KEEP_PAINTING, KEEP_PAINTING_ROUNDS, KEEP_PAINTING_TIME_SEC, type RoundInfo } from "../../src/director/prompts";
 import type { MemorySnapshot, TechniqueDef } from "../../src/shared/types";
 
 const mem: MemorySnapshot = { version: 0, notes: "", techniques: [], pieceCount: 0 };
@@ -89,7 +89,15 @@ describe("buildRoundMessage", () => {
   });
   it("omits absent parts", () => {
     const m = buildRoundMessage({ ...base, look: false, isFinal: false, skipped: [], summaryText: null, lastResults: [], lastCalls: [], stage: null });
-    expect(m).toBe("ROUND 7 · time left 182s · rounds left 13 · usage 31%");
+    expect(m).toBe(`ROUND 7 · time left 182s · rounds left 13 · usage 31%\n${KEEP_PAINTING}`);
+  });
+  it("keep-painting line only while both time and rounds are plentiful, never on round 1 or a final round", () => {
+    const m = (o: Partial<RoundInfo>): string => buildRoundMessage({ ...base, look: false, isFinal: false, skipped: [], summaryText: null, lastResults: [], lastCalls: [], stage: null, ...o });
+    expect(m({ timeLeftSec: KEEP_PAINTING_TIME_SEC + 1, roundsLeft: KEEP_PAINTING_ROUNDS + 1 })).toContain(KEEP_PAINTING);
+    expect(m({ timeLeftSec: KEEP_PAINTING_TIME_SEC, roundsLeft: 13 })).not.toContain(KEEP_PAINTING);
+    expect(m({ timeLeftSec: 182, roundsLeft: KEEP_PAINTING_ROUNDS })).not.toContain(KEEP_PAINTING);
+    expect(m({ round: 1 })).not.toContain(KEEP_PAINTING);
+    expect(m({ isFinal: true })).not.toContain(KEEP_PAINTING);
   });
   it("notes", () => {
     expect(buildRoundMessage({ ...base, notes: ["N1"], look: false, isFinal: false })).toContain("\nN1\n");
