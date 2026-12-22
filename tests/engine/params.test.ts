@@ -43,6 +43,9 @@ describe("validateParams", () => {
   it("resolves palette indices and hex colors", () => {
     const s: ParamSchema = { c: { type: "color", default: "#000000", desc: "c" } };
     expect(validateParams(s, { c: "p1" }, palette).params.c).toEqual(palette[1]);
+    const up = validateParams(s, { c: "P1" }, palette);
+    expect(up.params.c).toEqual(palette[1]);
+    expect(up.warnings).toEqual([]);
     expect(validateParams(s, { c: "#ff0000" }, palette).params.c).toEqual([1, 0, 0]);
     expect(validateParams(s, {}, palette).params.c).toEqual([0, 0, 0]);
   });

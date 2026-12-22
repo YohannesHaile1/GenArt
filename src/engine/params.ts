@@ -18,7 +18,7 @@ export function coerceNumber(v: unknown): number | undefined {
 
 function resolveColor(v: unknown, palette: readonly (LinearColor | undefined)[]): LinearColor | undefined {
   if (typeof v !== "string") return undefined;
-  const m = /^p([0-7])$/.exec(v);
+  const m = /^p([0-7])$/i.exec(v);
   if (m) return palette[Number(m[1])];
   try {
     return hexToLinear(v);
