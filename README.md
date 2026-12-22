@@ -45,6 +45,8 @@ Last updated: 2026-12-21.
 6. **Next:** start every task whose dependencies are now all merged. Independent tasks can run in parallel.
 7. **Record:** update the status table and "Next steps" below.
 
+**Detailed records** are in `.superpowers/sdd/autonomous-pixel-artist-implementation-index/` (git-ignored, local only): `progress.md` is the full ledger of every dispatch, review, fix round and ruling; `P#-T#-report.md` files are the agents' reports; `implementer-instructions.md`, `reviewer-instructions.md` and `global-constraints.md` are the shared instructions given to every agent.
+
 Agents stop when a session ends. Before restarting a task, check its worktree with `git log feat/autonomous-pixel-artist..worktree-agent-<id>` and `git status` to see whether it left work behind.
 
 ### Status
@@ -56,10 +58,10 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P3-T1 Agent SDK spike | ✅ merged |
 | P3-T2 Helper utilities | ✅ merged |
 | P3-T3 Session manager & Vite plugin | ✅ merged |
-| P3-T4 HelperBackend client & live test | ⬜ not started (agent `ae5d701001a923151` stopped, no commits) |
+| P3-T4 HelperBackend client & live test | 🔵 in progress (restarted 2026-12-21 from `d33f558`) |
 | P4-T1 Stores, budgets, schema, validation | ✅ merged |
 | P4-T2 Prompts | ✅ merged |
-| P4-T3 Director round loop | ⬜ not started (agent `a54aff2bbafd50e58` stopped, no commits) |
+| P4-T3 Director round loop | 🔵 in progress (restarted 2026-12-21 from `d33f558`) |
 | P4-T4 Pause, stop, hard stop, reflect hook | ⬜ waiting on P4-T3 |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
 | P5-T2 Reflection & memory merge | ⬜ waiting on P4-T4 |
@@ -68,13 +70,13 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P6-T2 Studio idle, header, stage meter, canvas | ⬜ waiting on P4-T3, P5-T3 |
 | P6-T3 Journal, filmstrip, overlays | ⬜ waiting on P6-T2, P4-T4 |
 | P6-T4 Gallery, piece detail, memory view | ⬜ waiting on P6-T3, P5-T3 |
-| P7-T1 Engine benchmarks & optimisation | 🟡 built (commit `55ffa31` on `worktree-agent-a125c312b31994ec6`), review was cut off |
+| P7-T1 Engine benchmarks & optimisation | 🟡 built (commit `55ffa31` on `worktree-agent-a125c312b31994ec6`), in review |
 | P7-T2 Live tuning & quality pass | ⬜ waiting on everything |
 
 **20 of 30 merged.** At the last merge (P3-T3), all 611 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
-1. Re-run the review of P7-T1. The builder reported identical output from the speedups; the review was checking that claim. Merge if the review is clean.
-2. Start P4-T3 (Director round loop) and P3-T4 (HelperBackend client) in parallel.
+1. When the P7-T1 review comes back: fix any Critical or Important findings, then merge.
+2. When P4-T3 and P3-T4 report: review each, fix, merge. After P3-T4 merges, run its live test once (`npm run test:live`; it uses a little subscription usage).
 3. Then work through the chain: P4-T4 → P5-T2 → P5-T3 → P6-T2 → P6-T3 → P6-T4 → P7-T2.
