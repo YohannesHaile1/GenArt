@@ -70,8 +70,8 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P5-T3 Export & rerun | ✅ merged |
 | P6-T1 App shell, router, settings | ✅ merged |
 | P6-T2 Studio idle, header, stage meter, canvas | ✅ merged (after 1 fix round) |
-| P6-T3 Journal, filmstrip, overlays | 🔵 in progress |
-| P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
+| P6-T3 Journal, filmstrip, overlays | 🟡 built (commit `9f32fe7`), in review |
+| P6-T4 Gallery, piece detail, memory view | 🔵 in progress (built on top of P6-T3's commit) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
@@ -81,7 +81,7 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 
 The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
 
-- **Running:** P6-T3 (journal, filmstrip, paused overlay, live wiring in `main.ts`). After it merges, the app can paint end-to-end in the browser.
+- **Running:** P6-T3 review (after it merges, the app can paint end-to-end in the browser) and P6-T4 build, in parallel.
 - **Wave 3:** P6-T4 (gallery, piece detail, memory view).
 - **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
 
