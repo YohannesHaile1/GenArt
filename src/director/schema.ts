@@ -51,7 +51,6 @@ const technique = {
 };
 
 export const ARTIST_TURN_SCHEMA: object = {
-  $schema: "https://json-schema.org/draft/2020-12/schema",
   type: "object",
   properties: {
     stage: { type: "string", enum: ["interpret", "compose", "experiment", "evolve", "refine"] },
