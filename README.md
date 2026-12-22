@@ -37,10 +37,12 @@ Last updated: 2026-12-21.
 5. **Merge:** merge the worktree branch into `feat/autonomous-pixel-artist` with a commit message of the form `merge: P#-T# <summary> into feature branch`. Then run all three checks on the merged branch:
 
    ```sh
-   npm test
+   npx vitest run --maxWorkers=2
    npm run typecheck
    npm run build
    ```
+
+   **CPU limit:** don't max out the machine. Always cap Vitest at 2 workers (`--maxWorkers=2`), and have at most 2 agents running tests at a time (reviewers that only read code are fine). Agents use focused test files while working and run the full suite once.
 
 6. **Next:** start every task whose dependencies are now all merged. Independent tasks can run in parallel.
 7. **Record:** update the status table and "Next steps" below.
@@ -65,9 +67,9 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P4-T4 Pause, stop, hard stop, reflect hook | 🔵 in progress (wave 1) |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
 | P5-T2 Reflection & memory merge | ✅ merged |
-| P5-T3 Export & rerun | 🔵 in progress (wave 2, started early) |
+| P5-T3 Export & rerun | 🟡 built (commit `d80bf13`), in review |
 | P6-T1 App shell, router, settings | ✅ merged |
-| P6-T2 Studio idle, header, stage meter, canvas | 🟡 built (commit `1500951`), in review |
+| P6-T2 Studio idle, header, stage meter, canvas | 🟡 fix round 1 done (`d854dd9`), in re-review |
 | P6-T3 Journal, filmstrip, overlays | ⬜ wave 2 (after P6-T2, P4-T4) |
 | P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
