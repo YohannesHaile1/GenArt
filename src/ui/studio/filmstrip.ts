@@ -8,9 +8,11 @@ export function createFilmstrip(onOpen: (blob: Blob, label: string) => void): {
 } {
   const el = h("div", { class: "filmstrip-strip", role: "list", "aria-label": "Snapshots" });
   const urls: string[] = [];
+  let disposed = false;
   return {
     el,
     add(frameId, blob, round, reason) {
+      if (disposed) return;
       const url = URL.createObjectURL(blob);
       urls.push(url);
       const label = `round ${round} · ${reason.replace(/_/g, " ")}`;
@@ -24,6 +26,7 @@ export function createFilmstrip(onOpen: (blob: Blob, label: string) => void): {
       el.scrollLeft = el.scrollWidth;
     },
     dispose() {
+      disposed = true;
       urls.forEach((u) => URL.revokeObjectURL(u));
       urls.length = 0;
     },

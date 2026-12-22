@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import "./setup";
 
 vi.mock("../../src/ui/canvasView", () => ({
@@ -11,6 +11,7 @@ import { createServices } from "../../src/app/services";
 import { FakeBackend, type FakeStep } from "../../src/director/fakeBackend";
 import { InProcessEngineClient } from "../../src/director/inProcessEngineClient";
 import { openDb } from "../../src/storage/idb";
+import { clearActiveRun } from "../../src/ui/studio/activeRun";
 import { mountStudio } from "../../src/ui/studio/studioView";
 import { happyTurns } from "../director/fixtures";
 
@@ -42,6 +43,7 @@ async function boot(script: FakeStep[]) {
 }
 
 describe("studio flow", () => {
+  afterEach(() => clearActiveRun());
   it("runs a scripted piece to the finished panel", async () => {
     const turns = happyTurns().slice(0, 4);
     turns.push({ stage: "refine", thought: "done", ops: [], finish: { verdict: { rating: 4, reason: "reads clearly" } } });
