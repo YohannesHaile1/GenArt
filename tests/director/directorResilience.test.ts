@@ -132,13 +132,52 @@ describe("Director — pausing on backend errors", () => {
     expect(opens[1]?.schema).toEqual(opens[0]?.schema);
     // the open precedes the catch-up turn
     const kinds = h.backend.calls.map((c) => c.kind);
-    expect(kinds.slice(0, 5)).toEqual(["open", "turn", "turn", "turn", "open"]);
+    expect(kinds.slice(0, 6)).toEqual(["open", "turn", "turn", "turn", "close", "open"]);
     const catchUp = h.turns()[3];
     expect(catchUp?.text.startsWith("The conversation was restarted.")).toBe(true);
     expect(catchUp?.text).toContain("ROUND 3");
     expect(catchUp?.text).toContain("Stages so far: interpret, compose");
     expect(typeof catchUp?.image).toBe("string");
     expect((catchUp?.image ?? "").length).toBeGreaterThan(0);
+  });
+
+  it("a session dropped for a reopen is closed on the helper (aborted and helper_down)", async () => {
+    const h6 = happyTurns();
+    const script: FakeStep[] = [
+      ...ok(h6.slice(0, 2)),
+      { error: "helper_down", message: "down" },
+      { error: "aborted", message: "gone" },
+      ...ok(h6.slice(2)),
+    ];
+    const h = run({ script });
+    await until(() => h.paused().length === 1);
+    h.handle.retry();
+    await until(() => h.paused().length === 2);
+    h.handle.retry();
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("artist");
+    const closed = h.backend.calls.filter((c) => c.kind === "close").map((c) => (c.payload as { id: string }).id);
+    // fake-1 dropped after helper_down, fake-2 dropped after aborted, fake-3 closed at finalize
+    expect(closed).toEqual(["fake-1", "fake-2", "fake-3"]);
+  });
+
+  it("a failing close of a dropped session does not stop the reopen", async () => {
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { error: "aborted", message: "gone" }, ...ok(h6.slice(2))] });
+    const origClose = h.backend.close.bind(h.backend);
+    let first = true;
+    h.backend.close = (s) => {
+      if (first) {
+        first = false;
+        throw new Error("helper unreachable");
+      }
+      return origClose(s);
+    };
+    await until(() => h.paused().length === 1);
+    h.handle.retry();
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("artist");
+    expect(h.opens()).toHaveLength(2);
   });
 
   it("a retry() sent synchronously from the paused listener resumes", async () => {
