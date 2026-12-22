@@ -73,16 +73,16 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P6-T3 Journal, filmstrip, overlays | ✅ merged — the app paints end-to-end (`npm run studio`) |
 | P6-T4 Gallery, piece detail, memory view | ✅ merged (after 1 fix round) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
-| P7-T2 Live tuning & quality pass | 🔵 step 1 (debug panel) in review; live tuning next |
+| P7-T2 Live tuning & quality pass | 🔵 step 1 (debug panel) merged; live tuning running |
 
-**29 of 30 merged.** At the last merge (P6-T4), all 745 tests passed, and typecheck and build were clean.
+**29 of 30 merged.** At the last merge (P7-T2 step 1), all 755 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
 The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
 
 - **The app is usable:** run `npm run studio`. A real short piece was verified end-to-end (real helper, real model, reflection into memory).
-- **Running:** P7-T2, split in three: (1) `debug` event + `?debug` panel — in review; (2) live tuning runs of the 5 reference prompts via a headless Node harness with real JPEG encoding (uses subscription usage); (3) browser-only checks (kill dev server mid-piece, reload tab, Chrome profile, Firefox export) — a checklist for the owner in `docs/perf/smoke-checklist.md`.
+- **Running:** P7-T2, split in three: (1) `debug` event + `?debug` panel — merged (open the studio with `?debug`); (2) live tuning runs of the 5 reference prompts via a headless Node harness with real JPEG encoding (uses subscription usage); (3) browser-only checks (kill dev server mid-piece, reload tab, Chrome profile, Firefox export) — a checklist for the owner in `docs/perf/smoke-checklist.md`.
 - **Then:** final whole-branch review, then finish the branch.
 - **Wave 3:** P6-T4 (gallery, piece detail, memory view).
 - **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
