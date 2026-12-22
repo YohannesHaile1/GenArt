@@ -85,7 +85,8 @@ The build is complete. Remaining, for the owner:
 
 1. **Try it:** `npm run studio` (opens the browser).
 2. **Owner checks in a real browser** — see `docs/perf/smoke-checklist.md` ("Owner to verify").
-3. **Decide how to land the branch:** merge `feat/autonomous-pixel-artist` into `main`, open a PR, or keep it as is. Nothing has been pushed.
-4. Minor findings deferred from the final review are listed in the ledger (`.superpowers/.../progress.md`), for later polish.
+3. **Branch pushed (2026-12-22):** `feat/autonomous-pixel-artist` is on GitHub (`origin`). It is not merged into `main` and there is no PR yet.
+4. **Next focus — picture quality.** The owner tried the app: the pictures aren't good yet. Improving what the artist paints is the next piece of work (not yet planned).
+5. Minor findings deferred from the final review are listed in the ledger (`.superpowers/.../progress.md`), for later polish.
 
 **Decision (owner, 2026-12-22):** pieces may be short. "At most 5 minutes" is the rule; the artist may finish early. Real pieces take about 30–60 s with the tuned defaults (effort `medium`).
