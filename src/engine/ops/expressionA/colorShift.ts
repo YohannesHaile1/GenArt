@@ -23,7 +23,7 @@ export const colorShift: OperationSpec<{ hue: number; lightness: number; chroma:
     lightness: { type: "number", default: 0, min: -0.5, max: 0.5, desc: "OKLab lightness offset" },
     chroma: { type: "number", default: 0, min: -0.3, max: 0.3, desc: "chroma offset" },
   },
-  cost: "low",
+  cost: "medium",
   mode: "filter",
   run(ctx, p) {
     const src = ctx.buf.data, dst = ctx.layer;

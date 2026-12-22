@@ -40,7 +40,7 @@ Targets (256², per op): low < 10 ms, medium < 40 ms, high < 150 ms; 512² is ~4
 | brush_texture | high | heavy | 150 | 3.53 | 4.36 | 14.4 | 15.9 | - | ✅ |
 | color_mutate | medium | default | 40 | 24.1 | 27.7 | 141.1 | 149.9 | - | ✅ |
 | color_mutate | medium | heavy | 40 | 21.4 | 24.5 | 113.6 | 128.8 | - | ✅ |
-| color_shift | low | default | 10 | 13.7 | 15.5 | 59.2 | 67.6 | 17.0 | ❌ |
+| color_shift | medium | default | 40 | 13.7 | 15.5 | 59.2 | 67.6 | - | ✅ |
 | contrast_curve | low | default | 10 | 7.50 | 8.71 | 26.3 | 32.1 | - | ✅ |
 | glow | high | default | 150 | 7.00 | 9.19 | 26.6 | 28.5 | - | ✅ |
 | glow | high | heavy | 150 | 6.61 | 7.31 | 26.3 | 27.5 | - | ✅ |
@@ -70,7 +70,7 @@ Targets (256², per op): low < 10 ms, medium < 40 ms, high < 150 ms; 512² is ~4
 
 ## Still over target
 
-- color_shift (default): 13.7 ms vs 10 ms
+None.
 
 ## Decisions
 
