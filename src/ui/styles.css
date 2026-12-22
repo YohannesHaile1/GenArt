@@ -149,3 +149,9 @@ select { background: var(--panel-2); color: var(--text); border: 1px solid var(-
 .finished p { margin: 0.2rem 0; }
 .finished .stars { color: var(--accent); letter-spacing: 0.1em; }
 .finished .overlay-actions { justify-content: flex-start; }
+
+.debug-panel { margin-top: 0.75rem; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.72rem; overflow-x: auto; }
+.debug-panel h3 { margin: 0 0 0.3rem; font-size: 0.8rem; color: var(--muted); }
+.debug-panel table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.debug-panel th, .debug-panel td { padding: 0.1rem 0.5rem; text-align: right; white-space: nowrap; }
+.debug-panel th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
