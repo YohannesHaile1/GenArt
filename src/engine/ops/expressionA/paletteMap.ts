@@ -31,10 +31,18 @@ export const paletteMap: OperationSpec<{ stops: LinearColor[]; strength: number 
     }
     const src = ctx.buf.data, dst = ctx.layer;
     const s = p.strength;
-    const px: [number, number, number] = [0, 0, 0];
+    // Allocation-free lightness (same arithmetic as linearToOklab()[0]); equal consecutive pixels reuse the result.
+    let pr = NaN, pg = NaN, pb = NaN, o0 = 0, o1 = 0, o2 = 0;
     for (let i = 0; i < src.length; i += 4) {
-      px[0] = src[i]!; px[1] = src[i + 1]!; px[2] = src[i + 2]!;
-      const L = clamp01(linearToOklab(px)[0]);
+      const r = src[i]!, g = src[i + 1]!, bl = src[i + 2]!;
+      if (r === pr && g === pg && bl === pb) {
+        dst[i] = o0; dst[i + 1] = o1; dst[i + 2] = o2; dst[i + 3] = 1;
+        continue;
+      }
+      const l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+      const m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+      const s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+      const L = clamp01(0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_);
       const pos = L * (LUT_N - 1);
       const k0 = Math.min(LUT_N - 2, Math.floor(pos));
       const f = pos - k0;
@@ -43,6 +51,8 @@ export const paletteMap: OperationSpec<{ stops: LinearColor[]; strength: number 
         dst[i + c] = clamp01(src[i + c]! + (m - src[i + c]!) * s);
       }
       dst[i + 3] = 1;
+      pr = r; pg = g; pb = bl;
+      o0 = dst[i]!; o1 = dst[i + 1]!; o2 = dst[i + 2]!;
     }
   },
 };
