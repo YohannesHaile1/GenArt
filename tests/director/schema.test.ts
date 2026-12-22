@@ -7,11 +7,14 @@ describe("ARTIST_TURN_SCHEMA", () => {
     expect(Object.keys(s.properties).slice(0, 2)).toEqual(["stage", "thought"]);
     expect(s.required).toEqual(["stage", "thought", "ops"]);
   });
+  it("has no $schema keyword (the Claude CLI rejects the draft 2020-12 meta-schema ref)", () => {
+    expect("$schema" in (ARTIST_TURN_SCHEMA as object)).toBe(false);
+  });
   it("is small", () => {
     expect(JSON.stringify(ARTIST_TURN_SCHEMA).length).toBeLessThan(4000);
   });
   it("uses only allowed keywords and types every node", () => {
-    const allowed = new Set(["type", "properties", "required", "items", "enum", "minItems", "maxItems", "maxLength", "minimum", "maximum", "additionalProperties", "pattern", "oneOf", "description", "$schema"]);
+    const allowed = new Set(["type", "properties", "required", "items", "enum", "minItems", "maxItems", "maxLength", "minimum", "maximum", "additionalProperties", "pattern", "oneOf", "description"]);
     const bad: string[] = [];
     const walk = (n: unknown, path: string): void => {
       if (!n || typeof n !== "object") return;
