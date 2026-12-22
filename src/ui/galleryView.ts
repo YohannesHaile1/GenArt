@@ -1,4 +1,5 @@
 import type { AppServices } from "../app/services";
+import type { EndReason } from "../shared/types";
 import type { PieceMeta } from "../storage/pieces";
 import { clear, h } from "./dom";
 import { fmtTokens } from "./format";
@@ -15,12 +16,17 @@ export function excerpt(prompt: string, max = 80): string {
   return prompt.length > max ? `${prompt.slice(0, max)}…` : prompt;
 }
 
+export function endLabel(endedBy: EndReason): "stopped" | "interrupted" | "ended early" {
+  if (endedBy === "user_stop") return "stopped";
+  if (endedBy === "error" || endedBy === "in_progress") return "interrupted";
+  return "ended early";
+}
+
 export function verdictBadge(m: Pick<PieceMeta, "verdict" | "endedBy">): HTMLElement {
   if (m.verdict) {
     return h("span", { class: "stars", title: m.verdict.reason }, "★".repeat(m.verdict.rating) + "☆".repeat(5 - m.verdict.rating));
   }
-  const label = m.endedBy === "user_stop" ? "stopped" : m.endedBy === "error" || m.endedBy === "in_progress" ? "interrupted" : "ended early";
-  return h("span", { class: "badge" }, label);
+  return h("span", { class: "badge" }, endLabel(m.endedBy));
 }
 
 export async function renderGallery(root: HTMLElement, s: AppServices): Promise<void> {

@@ -3,7 +3,7 @@ import { h } from "./dom";
 import { startRouter, type Route } from "./router";
 import { renderSettings } from "./settingsView";
 import { disposeGallery, renderGallery } from "./galleryView";
-import { renderMemory } from "./memoryView";
+import { disposeMemory, renderMemory } from "./memoryView";
 import { disposePiece, renderPiece } from "./pieceView";
 import { mountShell } from "./shell";
 import { mountStudio } from "./studio/studioView";
@@ -46,7 +46,7 @@ async function boot(app: HTMLElement): Promise<void> {
       }
       case "memory": {
         const root = shell.main;
-        // Stale-render guard: a later route change replaces the content anyway.
+        view = { dispose: () => disposeMemory(root) };
         void renderMemory(root, services).catch((e: unknown) => showError(root, e));
         break;
       }

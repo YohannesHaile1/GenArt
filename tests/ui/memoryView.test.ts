@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import "./setup";
-import { renderMemory } from "../../src/ui/memoryView";
+import { disposeMemory, renderMemory } from "../../src/ui/memoryView";
 import { makeServices } from "./viewFixtures";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,5 +45,38 @@ describe("memory view", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Reset memory")!.click();
     await new Promise((r) => setTimeout(r, 20));
     expect((await s.memory.read()).notes).toBe("keep me");
+  });
+
+  it("does not touch the root after dispose (late read)", async () => {
+    const s = await makeServices();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const real = s.memory.read.bind(s.memory);
+    vi.spyOn(s.memory, "read").mockImplementation(async () => { await gate; return real(); });
+    const root = document.createElement("div");
+    const p = renderMemory(root, s);
+    disposeMemory(root);
+    root.replaceChildren(document.createTextNode("other view"));
+    release();
+    await p;
+    expect(root.textContent).toBe("other view");
+  });
+
+  it("does not re-render after reset if disposed meanwhile", async () => {
+    const s = await makeServices();
+    await s.memory.commit({ version: 1, notes: "n", pieceCount: 1, techniques: [] });
+    const root = document.createElement("div");
+    await renderMemory(root, s);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const realReset = s.memory.reset.bind(s.memory);
+    vi.spyOn(s.memory, "reset").mockImplementation(async () => { await gate; return realReset(); });
+    [...root.querySelectorAll("button")].find((b) => b.textContent === "Reset memory")!.click();
+    disposeMemory(root);
+    root.replaceChildren(document.createTextNode("other view"));
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(root.textContent).toBe("other view");
   });
 });
