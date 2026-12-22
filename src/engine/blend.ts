@@ -30,8 +30,9 @@ export function composite(buf: PixelBuffer, layer: Float32Array, mask: Float32Ar
   if (mode === "normal") {
     // Fast path: no blend function call.
     for (let p = 0, i = 0; p < n; p++, i += 4) {
-      const a = (layer[i + 3] as number) * (mask[p] as number) * opacity;
-      if (a <= 0) continue;
+      let a = (layer[i + 3] as number) * (mask[p] as number) * opacity;
+      if (!(a > 0)) continue;
+      if (a > 1) a = 1;
       const ba = d[i + 3] as number;
       const ao = a + ba * (1 - a);
       const kb = (ba * (1 - a)) / ao;
@@ -45,8 +46,10 @@ export function composite(buf: PixelBuffer, layer: Float32Array, mask: Float32Ar
   }
   const f = CHANNEL[mode];
   for (let p = 0, i = 0; p < n; p++, i += 4) {
-    const a = (layer[i + 3] as number) * (mask[p] as number) * opacity;
-    if (a <= 0) continue;
+    let a = (layer[i + 3] as number) * (mask[p] as number) * opacity;
+    // !(a > 0) also skips NaN; a > 1 (e.g. Infinity) would make ao NaN.
+    if (!(a > 0)) continue;
+    if (a > 1) a = 1;
     const ba = d[i + 3] as number;
     const ao = a + ba * (1 - a);
     const kb = (ba * (1 - a)) / ao;
@@ -62,6 +65,7 @@ export function composite(buf: PixelBuffer, layer: Float32Array, mask: Float32Ar
   }
 }
 
+/** Clamps to [0, 1]; NaN becomes 0 so it can never reach the canvas. */
 function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
+  return v > 0 ? (v < 1 ? v : 1) : 0;
 }

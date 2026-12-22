@@ -3,6 +3,7 @@ import type { OperationSpec, ParamDef } from "../engine/registry";
 import { MAX_DEFINE, MAX_DEPTH, MAX_OPS, MAX_STEPS, MAX_THOUGHT } from "./validate";
 import { MAX_EXPANDED_OPS, MAX_HIGH_COST_PER_ROUND } from "../engine/techniques";
 import { MAX_POLY_POINTS } from "../engine/region";
+import { createRng } from "../shared/rng";
 
 /** Limits stated in the prompt (also for P4-T3/T4). Not otherwise defined as constants. */
 export const MAX_TECHNIQUES = 24;
@@ -72,7 +73,21 @@ const group = (ops: OperationSpec[], family: OperationSpec["family"], title: str
   return `${title}\n${lines.join("\n")}`;
 };
 
-export function buildSystemPrompt(i: { prompt: string; memory: MemorySnapshot; ops: OperationSpec[] }): string {
+const VIEWPOINTS = ["a low viewpoint looking up", "an eye-level viewpoint", "a high viewpoint looking down", "a close-up viewpoint", "a wide, distant viewpoint"] as const;
+const PLACEMENTS = ["in the left third", "in the right third", "in the centre", "off-centre and low"] as const;
+const LIGHTS = ["from the left", "from the right", "from behind (backlit)", "from above", "low and raking across the scene", "glowing from within the scene"] as const;
+
+/**
+ * One composition suggestion chosen deterministically from the piece seed (5 × 4 × 6 = 120 variants),
+ * so the same prompt painted with different seeds starts from different compositions. It lives in the
+ * system prompt, so it is constant within a piece and does not disturb prompt caching.
+ */
+export function compositionNudge(seed: number): string {
+  const r = createRng(seed).fork(0x636f6d70); // "comp"
+  return `Composition nudge for this piece (a starting suggestion; drop it if the request needs otherwise): use ${r.pick(VIEWPOINTS)}, place the main subject ${r.pick(PLACEMENTS)}, light ${r.pick(LIGHTS)}.`;
+}
+
+export function buildSystemPrompt(i: { prompt: string; memory: MemorySnapshot; ops: OperationSpec[]; seed?: number }): string {
   const lib = i.memory.techniques.length
     ? i.memory.techniques.map((t) => `${t.name} — ${t.description} — ${t.params.join(", ")}`).join("\n")
     : "(none yet)";
@@ -86,7 +101,7 @@ export function buildSystemPrompt(i: { prompt: string; memory: MemorySnapshot; o
     `# Your operations\n${group(i.ops, "structure", "Structure")}\n${group(i.ops, "expression", "Expression")}`,
     `${TECH}\nCurrent library:\n${lib}`,
     `# Notes to yourself from past pieces (kept to ≤${MAX_NOTES_CHARS} chars)\n${notes}\nYou have painted ${n} ${n === 1 ? "piece" : "pieces"}.`,
-    `# The request\n<request>\n${i.prompt}\n</request>`,
+    `# The request\n<request>\n${i.prompt}\n</request>${i.seed === undefined ? "" : `\n${compositionNudge(i.seed)}`}`,
   ].join("\n\n");
 }
 
