@@ -1,6 +1,6 @@
 import type { AppServices } from "../../app/services";
 import type { DirectorEvent, PieceHandle } from "../../director/director";
-import type { GenerationSettings } from "../../shared/types";
+import { DEFAULT_SETTINGS, type GenerationSettings } from "../../shared/types";
 import { createCanvasView } from "../canvasView";
 import { h } from "../dom";
 import { createHeader } from "./header";
@@ -89,15 +89,18 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
   };
 
   void (async () => {
-    const [defaults, health] = await Promise.all([
-      services.settings.load().then((s) => ({ ...s, seed: s.seed })),
-      services.backend.health().catch(() => ({ ok: false, loggedIn: false, models: [] as string[] })),
-    ]);
+    let loadError = "";
+    const defaults = await services.settings.load().catch((e: unknown): GenerationSettings => {
+      loadError = `Could not load settings (${e instanceof Error ? e.message : String(e)}); using defaults.`;
+      return { ...DEFAULT_SETTINGS, seed: 0 };
+    });
+    const health = await services.backend.health().catch(() => ({ ok: false, loggedIn: false, models: [] as string[] }));
     if (disposed) return;
     helperReady = health.ok && health.loggedIn;
     form = createPromptForm({ defaults, models: health.models, onSubmit: (p, s) => begin(p, s) });
     form.setHelperReady(helperReady);
     formHost.replaceChildren(form.el);
+    if (loadError) notice.textContent = loadError;
     if (opts.rerun) {
       try {
         const r = await services.rerunSettings(opts.rerun);
@@ -106,7 +109,9 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
         notice.textContent = `Could not rerun: ${e instanceof Error ? e.message : String(e)}`;
       }
     }
-  })();
+  })().catch((e: unknown) => {
+    if (!disposed) formHost.replaceChildren(h("p", { class: "studio-notice", role: "alert" }, `Could not start the studio: ${e instanceof Error ? e.message : String(e)}`));
+  });
   const poll = setInterval(() => { void checkHelper(); }, HEALTH_POLL_MS);
 
   return {
@@ -114,6 +119,9 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
       disposed = true;
       clearInterval(poll);
       detach?.();
+      detach = null;
+      handle?.stop();
+      handle = null;
     },
   };
 }

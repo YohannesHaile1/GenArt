@@ -27,9 +27,9 @@ export function createStageMeter(): { el: HTMLElement; set(stage: Stage | null):
   return {
     el,
     set(stage) {
-      clearBack();
-      if (stage === null) { index = -1; paint(-1, false); return; }
+      if (stage === null) { clearBack(); index = -1; paint(-1, false); return; }
       const next = STAGES.indexOf(stage);
+      if (next !== index) clearBack();
       if (next < index) {
         el.classList.add("back");
         note.textContent = `↩ back to ${stage}`;
