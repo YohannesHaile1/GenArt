@@ -64,26 +64,24 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P4-T1 Stores, budgets, schema, validation | ✅ merged |
 | P4-T2 Prompts | ✅ merged |
 | P4-T3 Director round loop | ✅ merged |
-| P4-T4 Pause, stop, hard stop, reflect hook | 🔵 in progress (wave 1) |
+| P4-T4 Pause, stop, hard stop, reflect hook | ✅ merged (after 1 fix round) |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
 | P5-T2 Reflection & memory merge | ✅ merged |
 | P5-T3 Export & rerun | ✅ merged |
 | P6-T1 App shell, router, settings | ✅ merged |
 | P6-T2 Studio idle, header, stage meter, canvas | ✅ merged (after 1 fix round) |
-| P6-T3 Journal, filmstrip, overlays | ⬜ next — starts when P4-T4 merges |
+| P6-T3 Journal, filmstrip, overlays | 🔵 in progress |
 | P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
-**26 of 30 merged.** At the last merge (P5-T3), all 680 tests passed, and typecheck and build were clean.
+**27 of 30 merged.** At the last merge (P4-T4), all 701 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
 The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
 
-- **Done:** P5-T2, P6-T2 and P5-T3 are merged.
-- **Running:** P4-T4 (Director: pause, stop, recovery).
-- **Then:** P6-T3 (journal, filmstrip, paused overlay, live wiring in `main.ts`), which needs P4-T4's pause events.
+- **Running:** P6-T3 (journal, filmstrip, paused overlay, live wiring in `main.ts`). After it merges, the app can paint end-to-end in the browser.
 - **Wave 3:** P6-T4 (gallery, piece detail, memory view).
 - **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
 
