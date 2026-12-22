@@ -2,11 +2,14 @@ import { createServices, type AppServices } from "../app/services";
 import { h } from "./dom";
 import { startRouter, type Route } from "./router";
 import { renderSettings } from "./settingsView";
+import { disposeGallery, renderGallery } from "./galleryView";
+import { disposeMemory, renderMemory } from "./memoryView";
+import { disposePiece, renderPiece } from "./pieceView";
 import { mountShell } from "./shell";
 import { mountStudio } from "./studio/studioView";
 
-function placeholder(title: string, note: string): HTMLElement {
-  return h("div", {}, h("h1", { class: "view-title" }, title), h("p", { class: "placeholder" }, note));
+function showError(root: HTMLElement, e: unknown): void {
+  root.replaceChildren(h("p", { class: "studio-notice", role: "alert" }, `Something went wrong: ${e instanceof Error ? e.message : String(e)}`));
 }
 
 async function boot(app: HTMLElement): Promise<void> {
@@ -29,9 +32,24 @@ async function boot(app: HTMLElement): Promise<void> {
     switch (route.name) {
       case "settings": renderSettings(shell.main, { settings: services.settings, backend: services.backend }); break;
       case "studio": view = mountStudio(shell.main, services, route.rerun ? { rerun: route.rerun } : {}); break;
-      case "gallery": shell.main.replaceChildren(placeholder("Gallery", "Coming in P6-T4.")); break;
-      case "piece": shell.main.replaceChildren(placeholder("Piece", "Coming in P6-T4.")); break;
-      case "memory": shell.main.replaceChildren(placeholder("Memory", "Coming in P6-T4.")); break;
+      case "gallery": {
+        const root = shell.main;
+        view = { dispose: () => disposeGallery(root) };
+        void renderGallery(root, services).catch((e: unknown) => showError(root, e));
+        break;
+      }
+      case "piece": {
+        const root = shell.main;
+        view = { dispose: () => disposePiece(root) };
+        void renderPiece(root, services, route.id).catch((e: unknown) => showError(root, e));
+        break;
+      }
+      case "memory": {
+        const root = shell.main;
+        view = { dispose: () => disposeMemory(root) };
+        void renderMemory(root, services).catch((e: unknown) => showError(root, e));
+        break;
+      }
     }
   });
 }

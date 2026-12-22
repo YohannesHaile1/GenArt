@@ -149,3 +149,30 @@ select { background: var(--panel-2); color: var(--text); border: 1px solid var(-
 .finished p { margin: 0.2rem 0; }
 .finished .stars { color: var(--accent); letter-spacing: 0.1em; }
 .finished .overlay-actions { justify-content: flex-start; }
+
+/* Gallery, piece detail, memory */
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; }
+.gallery-card { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: inherit; text-decoration: none; }
+.gallery-card:hover { border-color: var(--accent); }
+.gallery-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gallery-thumb { width: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; background: var(--panel-2); border-radius: 4px; }
+.placeholder-thumb { display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--panel-2); }
+.gallery-prompt { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.gallery-meta { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: center; font-size: 0.78rem; }
+.stars { color: var(--accent); letter-spacing: 0.05em; }
+.badge { padding: 0.05rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; color: var(--warn); font-size: 0.75rem; }
+.empty-state { color: var(--muted); }
+.piece-layout { display: grid; grid-template-columns: minmax(240px, 520px) 1fr; gap: 1.5rem; align-items: start; }
+.piece-final { width: 100%; max-width: 520px; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; border-radius: var(--radius); border: 1px solid var(--line); cursor: zoom-in; }
+.piece-final.placeholder-thumb { cursor: default; }
+.piece-prompt { font-size: 1.05rem; overflow-wrap: anywhere; }
+.piece-journal { max-height: 60vh; overflow: auto; }
+.btn.danger { border-color: var(--bad); color: var(--bad); }
+.memory-notes { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem 1rem; overflow-wrap: anywhere; }
+.technique-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.8rem; }
+.technique-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem 0.9rem; }
+.technique-card h3 { margin: 0 0 0.3rem; font: 600 0.95rem var(--font-mono); color: var(--accent); }
+.technique-card p { margin: 0.2rem 0; font-size: 0.85rem; }
+.technique-steps { font-family: var(--font-mono); }
+.memory-actions { margin-top: 1.5rem; }
+@media (max-width: 760px) { .piece-layout { grid-template-columns: 1fr; } }
