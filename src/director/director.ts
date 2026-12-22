@@ -40,6 +40,7 @@ export type DirectorEvent =
       usagePct: number;
       budgets: GenerationSettings;
     }
+  | { type: "debug"; round: number; aiMs: number; engineMs: number; usage: Usage }
   | { type: "frame"; frameId: string; blob: Blob; round: number; reason: FrameReason }
   | { type: "paused"; code: string; message: string; resetsAt?: number }
   | { type: "canvas"; bitmap: ImageBitmap }
@@ -161,6 +162,11 @@ class PieceRun {
   /** The artist lost its conversation after painting: every turn sends the catch-up until one succeeds. */
   private catchUpOwed = false;
   private largeContextNoticed = false;
+  /** Per-round debug counters, reset at the start of each round and emitted as one "debug" event. */
+  private dbgAiMs = 0;
+  private dbgEngineMs = 0;
+  private dbgUsage: Usage = ZERO_USAGE;
+
   /** Set while a backend turn is in flight: aborts it (interrupt + end the wait). */
   private inflight: ((sig: EndSignal) => void) | null = null;
   /** Set while paused: resolves the pause. */
@@ -286,6 +292,9 @@ class PieceRun {
       if (this.stopRequested) return { endedBy: "user_stop", verdict: null };
       const hard = this.budgets.hardStop();
       if (hard) return { endedBy: hard, verdict: null };
+      this.dbgAiMs = 0;
+      this.dbgEngineMs = 0;
+      this.dbgUsage = ZERO_USAGE;
       const isFinal = this.budgets.isFinal();
       const look = round > 1 && (round % LOOK_EVERY === 1 || changedLast || lookRequested || isFinal);
 
@@ -356,6 +365,7 @@ class PieceRun {
       if (frameReason && !endedBy) await this.frame(round, frameReason);
       const pending = this.journal.drainUnflushed();
       if (pending.length) await this.save("journal", () => store.appendJournal(this.id, pending));
+      this.emit({ type: "debug", round, aiMs: this.dbgAiMs, engineMs: this.dbgEngineMs, usage: { ...this.dbgUsage } });
       this.progress(round);
       if (endedBy) return { endedBy, verdict: turn?.finish?.verdict ?? null };
     }
@@ -438,12 +448,15 @@ class PieceRun {
     this.inflight = fire;
     // Registered before the turn starts, so at an exact tie the deadline wins.
     void this.clock.sleep(Math.max(0, this.budgets.timeLeftMs())).then(() => fire(new EndSignal("time")));
+    const turnStart = this.clock.now();
     const p = backend.turn(session, msg, (delta) => { if (live) this.onThought(round, delta); });
     p.catch(() => {}); // after an abort its rejection is not ours to handle
     try {
       const r = await Promise.race([p, aborted]);
       live = false;
       this.budgets.add(r.usage);
+      this.dbgAiMs += Math.max(0, this.clock.now() - turnStart);
+      this.dbgUsage = addUsage(this.dbgUsage, r.usage);
       if (r.usage.inputTokens > LARGE_CONTEXT_TOKENS && !this.largeContextNoticed) {
         this.largeContextNoticed = true;
         this.notice("warn", `Large context: this turn sent ${r.usage.inputTokens} input tokens; replies may get slower.`, round);
@@ -475,10 +488,20 @@ class PieceRun {
   }
 
   /** Engine rejections (worker crash) pause with code internal; retry re-runs the same engine call. */
+  /** Engine time for the debug event, measured with the injected clock (pauses excluded). */
+  private async timedEngine<T>(fn: () => Promise<T>): Promise<T> {
+    const t0 = this.clock.now();
+    try {
+      return await fn();
+    } finally {
+      this.dbgEngineMs += Math.max(0, this.clock.now() - t0);
+    }
+  }
+
   private async eng<T>(round: number, fn: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
-        return await fn();
+        return await this.timedEngine(fn);
       } catch (e) {
         if (e instanceof EndSignal) throw e;
         if (this.stopRequested) throw new EndSignal("user_stop");
@@ -602,7 +625,7 @@ class PieceRun {
   private async frame(round: number, reason: FrameReason): Promise<void> {
     let blob: Blob;
     try {
-      blob = await this.deps.engine.snapshot(FRAME_SNAPSHOT);
+      blob = await this.timedEngine(() => this.deps.engine.snapshot(FRAME_SNAPSHOT));
     } catch (e) {
       this.notice("warn", `Could not take a frame: ${errText(e)}`, round);
       return;
