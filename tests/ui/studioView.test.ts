@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 vi.mock("../../src/ui/canvasView", () => ({
   createCanvasView: (c: HTMLElement) => { const element = document.createElement("canvas"); c.append(element); return { element, draw: () => {} }; },
@@ -7,6 +7,7 @@ vi.mock("../../src/ui/canvasView", () => ({
 
 import type { AppServices } from "../../src/app/services";
 import { mountStudio } from "../../src/ui/studio/studioView";
+import { clearActiveRun } from "../../src/ui/studio/activeRun";
 import { FIXTURE_SETTINGS } from "./fixtures/directorEvents";
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -25,7 +26,8 @@ function fake(over: { load?: () => Promise<unknown>; health?: () => Promise<unkn
 }
 
 describe("mountStudio", () => {
-  it("dispose stops the running piece", async () => {
+  afterEach(() => clearActiveRun());
+  it("dispose leaves the running piece running (covered further in studioPersist)", async () => {
     const f = fake();
     const root = document.createElement("div");
     const m = mountStudio(root, f.services);
@@ -36,7 +38,7 @@ describe("mountStudio", () => {
     root.querySelector<HTMLButtonElement>("button.primary")!.click();
     expect(f.start).toHaveBeenCalledTimes(1);
     m.dispose();
-    expect(f.stop).toHaveBeenCalledTimes(1);
+    expect(f.stop).not.toHaveBeenCalled();
   });
   it("falls back to defaults and shows an error when settings fail to load", async () => {
     const f = fake({ load: () => Promise.reject(new Error("idb broke")), health: () => Promise.reject(new Error("down")) });
