@@ -141,6 +141,64 @@ describe("Director — pausing on backend errors", () => {
     expect((catchUp?.image ?? "").length).toBeGreaterThan(0);
   });
 
+  it("a retry() sent synchronously from the paused listener resumes", async () => {
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { error: "network", message: "net" }, ...ok(h6.slice(2))] });
+    h.handle.events.addEventListener("paused", () => h.handle.retry());
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("artist");
+    expect(h.paused()).toHaveLength(1);
+  });
+
+  it("an end() sent synchronously from the paused listener ends with error", async () => {
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { error: "network", message: "net" }, ...ok(h6.slice(2))] });
+    h.handle.events.addEventListener("paused", () => h.handle.end());
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("error");
+    expect(h.turns()).toHaveLength(3);
+  });
+
+  it("a retry during a slow journal flush is not lost", async () => {
+    const h6 = happyTurns();
+    const h = run({ script: [...ok(h6.slice(0, 2)), { error: "network", message: "net" }, ...ok(h6.slice(2))] });
+    const orig = h.store.appendJournal.bind(h.store);
+    let release: (() => void) | null = null;
+    h.store.appendJournal = async (id, entries) => {
+      if (entries.some((e) => e.kind === "notice" && e.level === "error")) await new Promise<void>((r) => { release = r; });
+      await orig(id, entries);
+    };
+    await until(() => h.paused().length === 1 && release !== null);
+    h.handle.retry(); // while the flush is still pending
+    (release as unknown as () => void)();
+    expect((await h.handle.done).endedBy).toBe("artist");
+  });
+
+  it("the catch-up stays owed until a catch-up turn succeeds", async () => {
+    const h6 = happyTurns();
+    const script: FakeStep[] = [
+      ...ok(h6.slice(0, 2)),
+      { error: "aborted", message: "gone" },
+      { error: "usage_limit", message: "limit", resetsAt: 5 },
+      ...ok(h6.slice(2)),
+    ];
+    const h = run({ script });
+    await until(() => h.paused().length === 1);
+    h.handle.retry();
+    await until(() => h.paused().length === 2);
+    h.handle.retry();
+    const rec = await h.handle.done;
+    expect(rec.endedBy).toBe("artist");
+    expect(h.opens()).toHaveLength(2); // the reopened session is kept after usage_limit
+    const ts = h.turns();
+    for (const i of [3, 4]) {
+      expect(ts[i]?.text.startsWith("The conversation was restarted.")).toBe(true);
+      expect(ts[i]?.text).toContain("ROUND 3");
+      expect((ts[i]?.image ?? "").length).toBeGreaterThan(0);
+    }
+    expect(ts[5]?.text.startsWith("ROUND 4")).toBe(true); // owed no longer
+  });
+
   it("a resend that fails with aborted reopens straight away", async () => {
     const h6 = happyTurns();
     const script: FakeStep[] = [
