@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../src/engine/ops";
 import { getOp, listOps } from "../../src/engine/registry";
-import { buildCatchUpMessage, buildRoundMessage, buildSystemPrompt, catalogLine, KEEP_PAINTING, KEEP_PAINTING_ROUNDS, KEEP_PAINTING_TIME_SEC, type RoundInfo } from "../../src/director/prompts";
+import { buildCatchUpMessage, buildRoundMessage, buildSystemPrompt, catalogLine, compositionNudge, KEEP_PAINTING, KEEP_PAINTING_ROUNDS, KEEP_PAINTING_TIME_SEC, type RoundInfo } from "../../src/director/prompts";
 import type { MemorySnapshot, TechniqueDef } from "../../src/shared/types";
 
 const mem: MemorySnapshot = { version: 0, notes: "", techniques: [], pieceCount: 0 };
@@ -57,6 +57,41 @@ describe("buildSystemPrompt", () => {
     expect(catalogLine(getOp("palette_map")!)).not.toMatch(/: stops\b(?!\[)/);
   });
   it("is compact", () => { expect(sys().length / 4).toBeLessThan(6000); });
+  it("is compact with the seed's composition line", () => {
+    expect(buildSystemPrompt({ prompt: "a lighthouse at dusk", memory: mem, ops: listOps(), seed: 123456 }).length / 4).toBeLessThan(6000);
+  });
+});
+
+describe("compositionNudge (seeded variety)", () => {
+  const withSeed = (seed: number): string => buildSystemPrompt({ prompt: "a lighthouse at dusk", memory: mem, ops: listOps(), seed });
+  it("is one line, deterministic for a seed, and appears in the system prompt", () => {
+    const a = compositionNudge(42);
+    expect(a).toBe(compositionNudge(42));
+    expect(a).not.toContain("\n");
+    expect(a.length).toBeGreaterThan(20);
+    expect(withSeed(42)).toContain(a);
+    expect(withSeed(42)).toBe(withSeed(42));
+  });
+  it("names a viewpoint, a subject placement and a light direction", () => {
+    const a = compositionNudge(7);
+    expect(a).toMatch(/viewpoint/i);
+    expect(a).toMatch(/subject/i);
+    expect(a).toMatch(/light/i);
+  });
+  it("varies across seeds", () => {
+    const seeds = [0, 1, 2, 3, 7, 42, 99, 1000, 12345, 2 ** 31 - 1, 3_000_000_000, 4_294_967_295, 555, 8080, 31337, 271828];
+    const lines = new Set(seeds.map(compositionNudge));
+    expect(lines.size).toBeGreaterThanOrEqual(12);
+    const prompts = new Set(seeds.map(withSeed));
+    expect(prompts.size).toBe(lines.size);
+    // consecutive seeds (the UI's usual step) also differ
+    let diff = 0;
+    for (let s = 100; s < 120; s++) if (compositionNudge(s) !== compositionNudge(s + 1)) diff++;
+    expect(diff).toBeGreaterThanOrEqual(16);
+  });
+  it("leaves the prompt unchanged when no seed is given", () => {
+    expect(sys()).not.toMatch(/Composition nudge/);
+  });
 });
 
 describe("catalogLine", () => {
