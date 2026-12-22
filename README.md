@@ -26,7 +26,7 @@ npm test
 
 This section is the record of where the build stands. Chat history is not kept between Claude sessions, so a new session reads this first. Update it whenever a task's state changes.
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-22.
 
 ### How the build works
 
@@ -75,14 +75,17 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ✅ merged (15 live pieces; see `docs/perf/live-runs.md`, `quality-log.md`) |
 
-**30 of 30 merged.** At the last merge (P7-T2), all 756 tests passed, and typecheck and build were clean.
+| Final whole-branch review + fix wave | ✅ merged: UI, helper/storage, engine and Director fixes, plus the variety fix (seeded composition line) |
+
+**30 of 30 merged, and the final review is complete.** At the last merge, all 842 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
-All 30 plan tasks are merged. Remaining:
+The build is complete. Remaining, for the owner:
 
-1. **Final whole-branch review** — running as 4 parallel reviewers (engine, Director, helper + storage, UI). Then one fix wave for whatever they find, plus the variety fix below, then one scoped re-review.
-2. **Variety fix:** the seed never reaches the model, so the same prompt gives the same composition. Fix: pass the seed into the system prompt as one seed-chosen composition line (constant per piece, so caching is unaffected).
-3. **Owner checks in a real browser** — see `docs/perf/smoke-checklist.md` ("Owner to verify").
+1. **Try it:** `npm run studio` (opens the browser).
+2. **Owner checks in a real browser** — see `docs/perf/smoke-checklist.md` ("Owner to verify").
+3. **Decide how to land the branch:** merge `feat/autonomous-pixel-artist` into `main`, open a PR, or keep it as is. Nothing has been pushed.
+4. Minor findings deferred from the final review are listed in the ledger (`.superpowers/.../progress.md`), for later polish.
 
 **Decision (owner, 2026-12-22):** pieces may be short. "At most 5 minutes" is the rule; the artist may finish early. Real pieces take about 30–60 s with the tuned defaults (effort `medium`).
