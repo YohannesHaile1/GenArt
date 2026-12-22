@@ -77,4 +77,16 @@ describe("piece detail", () => {
     await renderPiece(root, s, "nope");
     expect(root.textContent).toContain("Piece not found");
   });
+
+  it("words the end state like the gallery badge", async () => {
+    const s = await makeServices();
+    await seed(s, record("q1", 1, { endedBy: "in_progress" }));
+    await seed(s, record("q2", 2, { endedBy: "time" }));
+    const a = document.createElement("div");
+    await renderPiece(a, s, "q1");
+    expect(a.querySelector(".finished-verdict")!.textContent).toBe("interrupted");
+    const b = document.createElement("div");
+    await renderPiece(b, s, "q2");
+    expect(b.querySelector(".finished-verdict")!.textContent).toBe("ended early");
+  });
 });

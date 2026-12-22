@@ -6,6 +6,7 @@ import { createFilmstrip } from "./studio/filmstrip";
 import { createJournalView } from "./studio/journalView";
 import { showLightbox } from "./studio/lightbox";
 import { fmtTime, fmtTokens } from "./format";
+import { endLabel } from "./galleryView";
 import { go } from "./router";
 
 const cleanups = new WeakMap<HTMLElement, () => void>();
@@ -73,7 +74,7 @@ export async function renderPiece(root: HTMLElement, s: AppServices, id: string)
   const st = rec.settings;
   const verdict = rec.verdict
     ? h("p", { class: "finished-verdict" }, h("span", { class: "stars" }, "★".repeat(rec.verdict.rating) + "☆".repeat(5 - rec.verdict.rating)), ` ${rec.verdict.reason}`)
-    : h("p", { class: "finished-verdict" }, rec.endedBy === "user_stop" ? "Stopped by you" : rec.endedBy === "error" ? "Interrupted" : `Ended early: ${rec.endedBy}`);
+    : h("p", { class: "finished-verdict" }, endLabel(rec.endedBy));
 
   const btn = (label: string, fn: () => void, cls = "btn") => h("button", { type: "button", class: cls, on: { click: fn } }, label);
   const actions = h(

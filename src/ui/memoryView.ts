@@ -1,8 +1,20 @@
 import type { AppServices } from "../app/services";
 import { clear, h } from "./dom";
 
+const cleanups = new WeakMap<HTMLElement, () => void>();
+
+/** Stops any in-flight read or reset re-render for this root from touching it. */
+export function disposeMemory(root: HTMLElement): void {
+  cleanups.get(root)?.();
+  cleanups.delete(root);
+}
+
 export async function renderMemory(root: HTMLElement, s: AppServices): Promise<void> {
+  disposeMemory(root);
+  let disposed = false;
+  cleanups.set(root, () => { disposed = true; });
   const mem = await s.memory.read();
+  if (disposed) return;
   clear(root);
   const techniques = mem.techniques.length
     ? mem.techniques.map((t) =>
@@ -25,8 +37,9 @@ export async function renderMemory(root: HTMLElement, s: AppServices): Promise<v
         reset.disabled = true;
         void s.memory
           .reset()
-          .then(() => renderMemory(root, s))
+          .then(() => (disposed ? undefined : renderMemory(root, s)))
           .catch((e: unknown) => {
+            if (disposed) return;
             reset.disabled = false;
             root.prepend(h("p", { class: "studio-notice", role: "alert" }, `Could not reset memory: ${e instanceof Error ? e.message : String(e)}`));
           });
