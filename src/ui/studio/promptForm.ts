@@ -16,6 +16,7 @@ export function createPromptForm(o: {
   const cur: GenerationSettings = { ...o.defaults };
   let enabled = true;
   let helperReady = true;
+  let seedTouched = false;
 
   const ta = h("textarea", { class: "prompt-input", rows: 3, placeholder: "Describe what you'd like the artist to paint…", "aria-label": "Prompt" });
   const paint = h("button", { type: "button", class: "btn primary", disabled: true }, "Paint");
@@ -37,11 +38,12 @@ export function createPromptForm(o: {
 
   const seed = h("input", { type: "number", class: "seed", min: 0, max: 4294967295, step: 1, value: String(cur.seed), "aria-label": "Seed" });
   seed.addEventListener("input", () => {
+    seedTouched = true;
     const n = Math.floor(Number(seed.value));
     if (Number.isFinite(n)) cur.seed = Math.min(4294967295, Math.max(0, n));
   });
   const dice = h("button", { type: "button", class: "btn dice", title: "Random seed", "aria-label": "Random seed", on: {
-    click: () => { cur.seed = randomSeed(); seed.value = String(cur.seed); },
+    click: () => { seedTouched = true; cur.seed = randomSeed(); seed.value = String(cur.seed); },
   } }, "🎲");
 
   const details = h(
@@ -56,6 +58,8 @@ export function createPromptForm(o: {
   return {
     el,
     setEnabled(b) {
+      // a new piece after one ended gets a fresh random seed unless the user chose one
+      if (b && !enabled && !seedTouched) { cur.seed = randomSeed(); seed.value = String(cur.seed); }
       enabled = b;
       ta.disabled = !b;
       sync();

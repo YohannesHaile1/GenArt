@@ -6,6 +6,7 @@ import { disposeGallery, renderGallery } from "./galleryView";
 import { disposeMemory, renderMemory } from "./memoryView";
 import { disposePiece, renderPiece } from "./pieceView";
 import { mountShell } from "./shell";
+import { installPageHideStop } from "./studio/activeRun";
 import { mountStudio } from "./studio/studioView";
 
 function showError(root: HTMLElement, e: unknown): void {
@@ -23,6 +24,7 @@ async function boot(app: HTMLElement): Promise<void> {
   // Pieces left "in progress" by a closed tab become interrupted records.
   await services.pieces.recoverInterrupted().catch((e: unknown) => console.warn("recoverInterrupted failed", e));
 
+  installPageHideStop();
   const shell = mountShell(app, services.backend);
   let view: { dispose(): void } | null = null;
   startRouter((route: Route) => {
