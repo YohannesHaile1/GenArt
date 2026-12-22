@@ -16,7 +16,7 @@ function fmtBytes(n: number): string {
   return `${Math.max(0, Math.round(n / 1024 ** 2))} MB`;
 }
 
-function field(label: string, control: HTMLElement, value?: HTMLElement, hint?: string): HTMLElement {
+export function field(label: string, control: HTMLElement, value?: HTMLElement, hint?: string): HTMLElement {
   return h("label", { class: "field" }, h("span", { class: "field-label" }, label), h("span", { class: "field-control" }, control, value), hint ? h("small", { class: "hint" }, hint) : null);
 }
 
