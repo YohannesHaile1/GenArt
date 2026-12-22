@@ -488,10 +488,20 @@ class PieceRun {
   }
 
   /** Engine rejections (worker crash) pause with code internal; retry re-runs the same engine call. */
+  /** Engine time for the debug event, measured with the injected clock (pauses excluded). */
+  private async timedEngine<T>(fn: () => Promise<T>): Promise<T> {
+    const t0 = this.clock.now();
+    try {
+      return await fn();
+    } finally {
+      this.dbgEngineMs += Math.max(0, this.clock.now() - t0);
+    }
+  }
+
   private async eng<T>(round: number, fn: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
-        return await fn();
+        return await this.timedEngine(fn);
       } catch (e) {
         if (e instanceof EndSignal) throw e;
         if (this.stopRequested) throw new EndSignal("user_stop");
@@ -561,7 +571,6 @@ class PieceRun {
     let results: OpResult[] = [];
     if (turn.ops.length) {
       results = (await this.eng(round, () => engine.runOps({ round, calls: turn.ops, palette: [...this.palette], techniques: runLib }))).results;
-      this.dbgEngineMs = results.reduce((sum, r) => sum + (r.ms || 0), 0); // sum of the ops' own `ms`
     }
     turn.ops.forEach((call, i) => {
       const result = results.find((r) => r.index === i) ?? { index: i, ok: false, error: "no result", ms: 0 };
@@ -616,7 +625,7 @@ class PieceRun {
   private async frame(round: number, reason: FrameReason): Promise<void> {
     let blob: Blob;
     try {
-      blob = await this.deps.engine.snapshot(FRAME_SNAPSHOT);
+      blob = await this.timedEngine(() => this.deps.engine.snapshot(FRAME_SNAPSHOT));
     } catch (e) {
       this.notice("warn", `Could not take a frame: ${errText(e)}`, round);
       return;

@@ -3,9 +3,9 @@ import { weightedUsage } from "../director/budgets";
 import type { Usage } from "../shared/types";
 import { h } from "./dom";
 
-interface Row { round: number; aiMs: number; engineMs: number; usage: Usage; activeMs: number | null }
+interface Row { round: number; aiMs: number; engineMs: number; usage: Usage; activeMs: number | null; totalWeighted: number | null }
 
-const HEAD = ["round", "AI ms", "engine ms", "in", "out", "cache read", "cache write", "weighted", "active s"];
+const HEAD = ["round", "AI ms", "engine ms", "in", "out", "cache read", "cache write", "weighted (round)", "weighted (total)", "active s"];
 
 /** Compact per-round table for `?debug`. All values are numbers rendered as text. */
 export function createDebugPanel(): { el: HTMLElement; onEvent(e: DirectorEvent): void; reset(): void } {
@@ -30,6 +30,7 @@ export function createDebugPanel(): { el: HTMLElement; onEvent(e: DirectorEvent)
           String(r.usage.cacheReadTokens),
           String(r.usage.cacheWriteTokens),
           String(Math.round(weightedUsage(r.usage))),
+          r.totalWeighted === null ? "" : String(Math.round(r.totalWeighted)),
           r.activeMs === null ? "" : (r.activeMs / 1000).toFixed(1),
         ];
         return h("tr", {}, ...cells.map((c) => h("td", {}, c)));
@@ -42,11 +43,11 @@ export function createDebugPanel(): { el: HTMLElement; onEvent(e: DirectorEvent)
     onEvent(e) {
       if (e.type === "debug") {
         const prev = rows.get(e.round);
-        rows.set(e.round, { round: e.round, aiMs: e.aiMs, engineMs: e.engineMs, usage: { ...e.usage }, activeMs: prev?.activeMs ?? null });
+        rows.set(e.round, { round: e.round, aiMs: e.aiMs, engineMs: e.engineMs, usage: { ...e.usage }, activeMs: prev?.activeMs ?? null, totalWeighted: prev?.totalWeighted ?? null });
         render();
       } else if (e.type === "progress") {
         const r = rows.get(e.round);
-        if (r) { r.activeMs = e.elapsedMs; render(); }
+        if (r) { r.activeMs = e.elapsedMs; r.totalWeighted = e.weightedUsage; render(); }
       }
     },
     reset() {

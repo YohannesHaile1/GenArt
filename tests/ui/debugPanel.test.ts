@@ -32,6 +32,15 @@ describe("debug panel", () => {
     expect(p.el.textContent).toContain("12.3");
     expect(rows(p.el)[0]!.join("|")).toContain("12.3");
   });
+  it("shows per-round and cumulative weighted usage", () => {
+    const p = createDebugPanel();
+    p.onEvent(dbg(1));
+    p.onEvent({ ...(prog(1, 1000) as Extract<DirectorEvent, { type: "progress" }>), weightedUsage: 4321 });
+    const heads = [...p.el.querySelectorAll("th")].map((th) => th.textContent);
+    expect(heads).toContain("weighted (round)");
+    expect(heads).toContain("weighted (total)");
+    expect(rows(p.el)[0]!.join("|")).toContain("4321");
+  });
   it("reset clears rows", () => {
     const p = createDebugPanel();
     p.onEvent(dbg(1));
