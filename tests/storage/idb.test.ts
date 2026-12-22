@@ -108,3 +108,12 @@ describe("idb putMany", () => {
     db.close();
   });
 });
+
+describe("idb getMany", () => {
+  it("reads several stores in one transaction, undefined for missing keys", async () => {
+    const db = await openDb(name());
+    await db.put("pieces", "a", { id: "a" });
+    expect(await db.getMany([{ store: "pieces", key: "a" }, { store: "pieceMeta", key: "a" }])).toEqual([{ id: "a" }, undefined]);
+    db.close();
+  });
+});

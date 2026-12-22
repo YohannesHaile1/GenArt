@@ -194,6 +194,58 @@ describe("IdbPieceStore", () => {
     db.close();
   });
 
+  it("drift repair leaves an alive in-progress piece untouched, and a racing journal append is not lost", async () => {
+    const db = await openDb(name());
+    const lm = new FakeLockManager();
+    const painting = new IdbPieceStore(db, webLocks(lm));
+    await painting.create(rec("a", 1));
+    await painting.appendJournal("a", [frame(1, "piece/a/f1")]);
+    // make its meta differ from the record
+    await db.put("pieceMeta", "a", { ...(await painting.list())[0]!, lastFrameId: "stale" });
+    // the live tab appends while recovery is between its reads
+    let raced = false;
+    const racing: Db = {
+      ...db,
+      list: async <T,>(store: Parameters<Db["list"]>[0], o?: Parameters<Db["list"]>[1]) => {
+        const out = await db.list<T>(store, o);
+        if (store === "pieces" && !raced) {
+          raced = true;
+          await painting.appendJournal("a", [frame(2, "piece/a/f2")]); // moves lastFrameId, so meta differs from the stale read
+        }
+        return out;
+      },
+    };
+    const writes: string[] = [];
+    const spy: Db = {
+      ...racing,
+      put: (st, k, v) => (writes.push(st), db.put(st, k, v)),
+      putMany: (e) => (writes.push(...e.map((x) => x.store)), db.putMany(e)),
+    };
+    expect(await new IdbPieceStore(spy, webLocks(lm)).recoverInterrupted()).toBe(0);
+    expect(raced).toBe(true);
+    expect(writes).toEqual([]); // nothing written for a live piece
+    const got = (await db.get<PieceRecord>("pieces", "a"))!;
+    expect(got.endedBy).toBe("in_progress");
+    expect(got.journal.map((e) => (e.kind === "frame" ? e.frameId : e.kind))).toEqual(["piece/a/f1", "piece/a/f2"]);
+    db.close();
+  });
+
+  it("drift repair writes only meta derived from the record, never the record", async () => {
+    const db = await openDb(name());
+    await db.put("pieces", "a", rec("a", 1, { endedBy: "artist", finalImageId: "piece/a/final", rounds: 4 }));
+    await db.put("pieceMeta", "a", { id: "a", createdAt: 1, prompt: "prompt a", endedBy: "in_progress" });
+    const writes: string[] = [];
+    const spy: Db = {
+      ...db,
+      put: (st, k, v) => (writes.push(st), db.put(st, k, v)),
+      putMany: (e) => (writes.push(...e.map((x) => x.store)), db.putMany(e)),
+    };
+    expect(await new IdbPieceStore(spy, noPieceLocks).recoverInterrupted()).toBe(0);
+    expect(writes).toEqual(["pieceMeta"]);
+    expect((await new IdbPieceStore(db).list())[0]).toMatchObject({ endedBy: "artist", finalImageId: "piece/a/final", rounds: 4 });
+    db.close();
+  });
+
   describe("recovery and other tabs", () => {
     it("Web Locks: skips a piece still painting in another tab, marks it once that tab is gone", async () => {
       const db = await openDb(name());

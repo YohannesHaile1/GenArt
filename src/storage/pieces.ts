@@ -172,6 +172,22 @@ export class IdbPieceStore implements PieceStore {
   }
 
   /**
+   * Rewrites an ended piece's meta row if it drifted from the record. Record and meta are re-read in one
+   * readonly transaction first, and only meta derived from the record is written, never the record.
+   * A missing meta row is left missing: a delete removes meta first, so that piece was being deleted.
+   */
+  private async repairMeta(id: string, listed: PieceMeta | undefined): Promise<void> {
+    if (!listed) return;
+    const [rec, meta] = (await this.db.getMany([
+      { store: "pieces", key: id },
+      { store: "pieceMeta", key: id },
+    ])) as [PieceRecord | undefined, PieceMeta | undefined];
+    if (!rec || !meta || rec.endedBy === "in_progress") return;
+    const want = toMeta(rec);
+    if (JSON.stringify(meta) !== JSON.stringify(want)) await this.db.put("pieceMeta", id, want);
+  }
+
+  /**
    * Marks pieces a closed tab left "in progress" as interrupted, skipping any still painting in a live
    * tab (this one included). Also rebuilds meta rows that drifted from their records (older builds
    * wrote them in a separate transaction).
@@ -185,10 +201,10 @@ export class IdbPieceStore implements PieceStore {
       const alive = inProgress.length ? await this.locks.alive(inProgress) : new Set<string>();
       let count = 0;
       for (const rec of recs) {
-        if (rec.endedBy !== "in_progress" || alive.has(rec.id)) {
-          // A missing meta row is left missing: a delete removes meta first, so that piece was being deleted.
-          const meta = metas.get(rec.id);
-          if (meta && JSON.stringify(meta) !== JSON.stringify(toMeta(rec))) await this.write(rec);
+        // A live tab owns its piece: no repair of any kind, or a stale read here would overwrite its writes.
+        if (alive.has(rec.id)) continue;
+        if (rec.endedBy !== "in_progress") {
+          await this.repairMeta(rec.id, metas.get(rec.id));
           continue;
         }
         const last = rec.journal[rec.journal.length - 1];

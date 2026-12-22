@@ -14,6 +14,8 @@ export interface Db {
   put<T>(store: StoreName, key: string, value: T): Promise<void>;
   /** Several puts, across stores, in one transaction: all land or none do. */
   putMany(entries: { store: StoreName; key: string; value: unknown }[]): Promise<void>;
+  /** Several gets, across stores, in one readonly transaction (a consistent snapshot). */
+  getMany(entries: { store: StoreName; key: string }[]): Promise<unknown[]>;
   delete(store: StoreName, key: string): Promise<void>;
   deletePrefix(store: StoreName, prefix: string): Promise<void>;
   list<T>(store: StoreName, opts?: { index?: "createdAt"; direction?: "next" | "prev" }): Promise<T[]>;
@@ -130,6 +132,20 @@ function wrap(db: IDBDatabase): Db {
       if (stores.length === 0) return;
       await runTx<void>(stores, "readwrite", (tx) => {
         for (const e of encoded) tx.objectStore(e.store).put(e.value, e.key);
+      });
+    },
+    getMany(entries) {
+      const stores = [...new Set(entries.map((e) => e.store))];
+      if (stores.length === 0) return Promise.resolve([]);
+      return runTx<unknown[]>(stores, "readonly", (tx, set) => {
+        const out: unknown[] = new Array<unknown>(entries.length);
+        set(out);
+        entries.forEach((e, i) => {
+          const r = tx.objectStore(e.store).get(e.key);
+          r.onsuccess = () => {
+            out[i] = r.result === undefined ? undefined : decode<unknown>(r.result);
+          };
+        });
       });
     },
     delete: (store, key) =>
