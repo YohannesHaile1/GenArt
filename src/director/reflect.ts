@@ -91,24 +91,55 @@ export function mergeTechniques(
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
+const reasonText = (signal: AbortSignal): string => {
+  const r: unknown = signal.reason;
+  return r instanceof Error ? r.message : typeof r === "string" ? r : "reflection stopped";
+};
+
+/** Rejects with the abort reason once `signal` aborts (never, if there is no signal). */
+function whenAborted(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise<never>((_, reject) => {
+    if (!signal) return;
+    const fail = (): void => reject(new BackendError("interrupted", reasonText(signal)));
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
+  });
+}
+
 export function createReflect(): ReflectFn {
-  return async ({ backend, systemPrompt, record, pieceTechniques, memory }) => {
+  return async ({ backend, systemPrompt, record, pieceTechniques, memory, signal }) => {
     const { model, effort } = record.settings;
     const history = techniqueHistory(record.journal);
     let session: { id: string } | null = null;
     let usage: import("../shared/types").Usage | null = null;
     let error: string | undefined;
     let out: { notes: string; keep: string[]; retire: string[] } | null = null;
+    const aborted = whenAborted(signal);
+    aborted.catch(() => {});
 
     try {
+      if (signal?.aborted) throw new BackendError("interrupted", reasonText(signal));
       session = await backend.open({ model, effort, systemPrompt, schema: REFLECTION_SCHEMA });
+      if (signal?.aborted) throw new BackendError("interrupted", reasonText(signal));
       const v = record.verdict;
       const text = [
         `The piece is finished. ${v ? `Your verdict: ${v.rating}/5 — ${v.reason}` : "No verdict."}`,
         `What happened: ${pieceStats(record)}`,
         `Write your notes to yourself: a short reflection on this piece, and your updated notes (≤${MAX_NOTES_CHARS} chars) merging your previous notes with what you learned. Keep durable preferences, habits to resist, and experiments you want to try; drop details of single pieces unless they changed your direction. Say which techniques to keep and which to retire.`,
       ].join("\n");
-      const res = await backend.turn(session, { text }, () => {});
+      const turnP = backend.turn(session, { text }, () => {});
+      turnP.catch(() => {}); // after an abort its rejection is not ours to handle
+      const open = session;
+      const onAbort = (): void => {
+        try { backend.interrupt(open).catch(() => {}); } catch { /* best effort */ }
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      let res: Awaited<typeof turnP>;
+      try {
+        res = await Promise.race([turnP, aborted]);
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+      }
       usage = res.usage;
       const t = res.turn as Record<string, unknown> | null;
       if (!t || typeof t.notes !== "string") throw new BackendError("bad_output", "reflection reply had no notes");
@@ -120,9 +151,11 @@ export function createReflect(): ReflectFn {
 
     try {
       const prev = await memory.read();
+      // An empty or blank notes reply must never erase the notes accumulated over earlier pieces.
+      const notes = out && out.notes.trim() !== "" ? out.notes.slice(0, MAX_NOTES_CHARS) : prev.notes;
       await memory.commit({
         version: prev.version + 1,
-        notes: out ? out.notes.slice(0, MAX_NOTES_CHARS) : prev.notes,
+        notes,
         techniques: mergeTechniques(
           prev.techniques, pieceTechniques, history.retiredDuringPiece,
           out?.retire ?? [], out?.keep ?? [], history.usedOrder,

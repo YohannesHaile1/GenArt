@@ -45,7 +45,7 @@ export function executeCall(env: ExecEnv, call: OpCall, index: number, rng: Rng)
     const layer = pool.layer();
     layer.fill(0);
     const ctx: OpContext = {
-      buf, layer, mask, rng, noise: env.noiseFor(rng), palette: env.palette, w, h,
+      buf, layer, mask, rng, noise: env.noiseFor(rng), palette: env.palette, w, h, blend,
       px: (u) => (w / 100) * u,
       temp: (i) => pool.temp(i),
     };

@@ -24,6 +24,11 @@ export type ReflectFn = (ctx: {
   record: PieceRecord;
   pieceTechniques: TechniqueDef[];
   memory: MemoryStore;
+  /**
+   * Aborted when the user stops during the reflection or it runs past REFLECT_TIMEOUT_MS. The reflect
+   * function should then interrupt its turn and return promptly (the abort reason's message as error).
+   */
+  signal?: AbortSignal;
 }) => Promise<{ usage: Usage | null; error?: string }>;
 
 export type DirectorEvent =
@@ -84,6 +89,11 @@ const FINAL_TIME_MS = 30_000;
 const LARGE_CONTEXT_TOKENS = 60_000;
 const CATCH_UP_THOUGHTS = 3;
 const REFLECT_ON: ReadonlySet<EndReason> = new Set<EndReason>(["artist", "time", "rounds"]);
+/** The reflection turn gets this long (injected clock) before it is interrupted and counted as failed. */
+export const REFLECT_TIMEOUT_MS = 60_000;
+/** After an abort, how long a reflect function that ignores its signal may keep the piece open. */
+const REFLECT_ABORT_GRACE_MS = 5_000;
+export const REFLECTING_NOTICE = "Reflecting on the piece and updating memory…";
 
 export const repairMessage = (error: string): string =>
   `Your last reply could not be used: ${error}. Reply again with one valid JSON object.`;
@@ -172,6 +182,9 @@ class PieceRun {
   /** Set while paused: resolves the pause. */
   private decide: ((d: Decision) => void) | null = null;
   private finished = false;
+  /** Set while the reflection runs: aborts it (user stop). */
+  private reflectStop: (() => void) | null = null;
+  private engineDisposed = false;
 
   private stage: Stage | null = null;
   private palette: Color[] = [];
@@ -206,10 +219,18 @@ class PieceRun {
     this.events.dispatchEvent(new CustomEvent(ev.type, { detail: ev }));
   }
 
-  /** Idempotent. Aborts an in-flight turn or a pause; otherwise honoured at the next check. */
+  /**
+   * Idempotent. Aborts an in-flight turn, a pause or the reflection; otherwise honoured at the next check.
+   * While the piece is finishing (final frame and image), a stop makes the reflection start already aborted.
+   */
   private requestStop(): void {
-    if (this.stopRequested || this.finished) return;
+    if (this.reflectStop) {
+      this.reflectStop();
+      return;
+    }
+    if (this.stopRequested) return;
     this.stopRequested = true;
+    if (this.finished) return;
     if (this.inflight) this.inflight(new EndSignal("user_stop"));
     else this.decide?.("stop");
   }
@@ -276,7 +297,7 @@ class PieceRun {
     await this.eng(0, () => engine.init({ size: s.canvasSize, seed: s.seed }));
     const ops = listOps();
     const opNames: ReadonlySet<string> = new Set(ops.map((o) => o.name));
-    this.systemPrompt = buildSystemPrompt({ prompt: this.input.prompt, memory, ops });
+    this.systemPrompt = buildSystemPrompt({ prompt: this.input.prompt, memory, ops, seed: s.seed });
     this.pieceTechniques = structuredClone(memory.techniques);
     this.openArgs = { model: s.model, effort: s.effort, systemPrompt: this.systemPrompt, schema: ARTIST_TURN_SCHEMA };
 
@@ -407,7 +428,10 @@ class PieceRun {
           this.sessionWasOpen = true;
           this.checkLive();
         }
-        if (this.catchUpOwed) send = await this.catchUp(reopenMsg);
+        if (this.catchUpOwed) {
+          send = await this.catchUp(reopenMsg);
+          this.checkLive(); // a stop while the catch-up image was taken must not cost a whole AI turn
+        }
         const turn = await this.turnOnce(round, this.session, send);
         this.okTurns++;
         this.catchUpOwed = false;
@@ -677,7 +701,30 @@ class PieceRun {
 
   // ---------- finishing ----------
 
+  /** Saves and reflects, then disposes the engine (also on any failure), then emits `ended` once. */
   private async finish(o: Outcome): Promise<PieceRecord> {
+    let record: PieceRecord;
+    try {
+      record = await this.finishPiece(o);
+    } finally {
+      this.disposeEngine();
+    }
+    this.emit({ type: "ended", record });
+    return record;
+  }
+
+  /** Each piece owns its engine (one Worker and its buffers): release it once nothing needs it. Idempotent. */
+  private disposeEngine(): void {
+    if (this.engineDisposed) return;
+    this.engineDisposed = true;
+    try {
+      this.deps.engine.dispose();
+    } catch {
+      // disposing is best effort
+    }
+  }
+
+  private async finishPiece(o: Outcome): Promise<PieceRecord> {
     const { engine, store, backend } = this.deps;
     this.budgets.pause(); // the piece clock stops here
     const round = this.lastRound;
@@ -730,28 +777,60 @@ class PieceRun {
         // closing is best effort
       }
     }
-    record = await this.reflectOn(record, o.endedBy, round);
-    this.emit({ type: "ended", record });
-    return record;
+    return this.reflectOn(record, o.endedBy, round);
   }
 
   /** Design phase 4 §6: after the piece clock stopped and the session closed. */
   private async reflectOn(record: PieceRecord, endedBy: EndReason, round: number): Promise<PieceRecord> {
     const { reflect, backend, memory, store } = this.deps;
     if (!reflect || this.input.rerunOf !== undefined || !REFLECT_ON.has(endedBy) || !this.systemPrompt) return record;
+    // The studio renders journal notices: this one says why the piece is still open.
+    this.notice("info", REFLECTING_NOTICE, round);
+    const ac = new AbortController();
+    let stoppedByUser = false;
+    let abortedFor: string | null = null;
+    const abort = (message: string): void => {
+      if (abortedFor !== null) return;
+      abortedFor = message;
+      this.reflectStop = null;
+      ac.abort(new Error(message));
+    };
+    let settled = false;
+    this.reflectStop = () => { stoppedByUser = true; abort("reflection stopped"); };
+    if (this.stopRequested) this.reflectStop(); // stopped while the piece was finishing
+    else {
+      void this.clock.sleep(REFLECT_TIMEOUT_MS).then(() => {
+        if (!settled) abort(`reflection timed out after ${REFLECT_TIMEOUT_MS / 1000} s`);
+      });
+    }
+    // A reflect function that ignores its signal gets a short grace after the abort, then is left behind.
+    const cutOff = new Promise<{ usage: Usage | null; error: string }>((resolve) => {
+      const after = (): void => {
+        void this.clock.sleep(REFLECT_ABORT_GRACE_MS).then(() => resolve({ usage: null, error: abortedFor ?? "reflection stopped" }));
+      };
+      if (ac.signal.aborted) after();
+      else ac.signal.addEventListener("abort", after, { once: true });
+    });
     let res: { usage: Usage | null; error?: string };
     try {
-      res = await reflect({
+      const p = reflect({
         backend,
         systemPrompt: this.systemPrompt,
         record: structuredClone(record),
         pieceTechniques: structuredClone(this.pieceTechniques),
         memory,
+        signal: ac.signal,
       });
+      p.catch(() => {}); // if it is left behind, its rejection is not ours to handle
+      res = await Promise.race([p, cutOff]);
     } catch (e) {
       res = { usage: null, error: errText(e) };
+    } finally {
+      settled = true;
+      this.reflectStop = null;
     }
-    if (res.error !== undefined) this.notice("warn", `Memory update failed: ${res.error}`, round);
+    if (stoppedByUser) this.notice("info", "Reflection stopped: the memory notes were not updated.", round);
+    else if (res.error !== undefined) this.notice("warn", `Memory update failed: ${res.error}`, round);
     const next: PieceRecord = {
       ...record,
       journal: [...this.journal.entries],

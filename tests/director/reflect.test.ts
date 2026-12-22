@@ -137,6 +137,41 @@ describe("createReflect", () => {
     expect(res.error).toContain("quota");
     expect(backend.calls.at(-1)!.kind).toBe("close");
   });
+  it("keeps the stored notes when the returned notes are empty or whitespace", async () => {
+    for (const notes of ["", "   \n\t "]) {
+      const backend = new FakeBackend([{ turn: { ...REFLECTION, notes } }]);
+      const memory = mem0();
+      const res = await createReflect()({ backend, systemPrompt: "S", record: record(), pieceTechniques: [], memory });
+      expect(res.error).toBeUndefined();
+      expect(await memory.read()).toMatchObject({ notes: "old notes", version: 4, pieceCount: 3 });
+    }
+  });
+  it("an abort during the turn interrupts the reflect session, keeps notes, still merges, closes", async () => {
+    const backend = new FakeBackend([{ turn: REFLECTION, delayMs: 1_000_000 }]);
+    const memory = mem0();
+    const ac = new AbortController();
+    const p = createReflect()({ backend, systemPrompt: "S", record: record(), pieceTechniques: techLibrary(3), memory, signal: ac.signal });
+    for (let i = 0; i < 10 && !backend.calls.some((c) => c.kind === "turn"); i++) await new Promise((r) => setImmediate(r));
+    ac.abort(new Error("reflection stopped"));
+    const res = await p;
+    expect(res).toEqual({ usage: null, error: "reflection stopped" });
+    const turnSession = (backend.calls.find((c) => c.kind === "turn")!.payload as { session: unknown }).session;
+    expect(backend.calls.find((c) => c.kind === "interrupt")?.payload).toEqual(turnSession);
+    const snap = await memory.read();
+    expect(snap).toMatchObject({ notes: "old notes", version: 4, pieceCount: 3 });
+    expect(snap.techniques.map((t) => t.name)).toEqual(["tech-0", "tech-1"]);
+    expect(backend.calls.at(-1)!.kind).toBe("close");
+  });
+  it("an already-aborted signal skips the AI turn but still commits the technique merge", async () => {
+    const backend = new FakeBackend([{ turn: REFLECTION }]);
+    const memory = mem0();
+    const ac = new AbortController();
+    ac.abort(new Error("reflection stopped"));
+    const res = await createReflect()({ backend, systemPrompt: "S", record: record(), pieceTechniques: [], memory, signal: ac.signal });
+    expect(res.error).toBe("reflection stopped");
+    expect(backend.calls.filter((c) => c.kind === "turn")).toHaveLength(0);
+    expect(await memory.read()).toMatchObject({ notes: "old notes", pieceCount: 3 });
+  });
   it("schema has no $schema key", () => {
     expect(REFLECTION_SCHEMA).not.toHaveProperty("$schema");
   });

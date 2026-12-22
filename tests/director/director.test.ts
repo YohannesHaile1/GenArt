@@ -43,6 +43,13 @@ function run(o: Setup) {
   return { clock, backend, engine, store, memory, handle, events, turns };
 }
 
+/** The Director disposes its engine when a piece ends; these tests read the canvas afterwards, so keep it. */
+const inspectable = (): InProcessEngineClient => {
+  const e = new InProcessEngineClient();
+  e.dispose = () => {};
+  return e;
+};
+
 type Kind = JournalEntry["kind"];
 const ofKind = <K extends Kind>(r: PieceRecord, k: K) => r.journal.filter((e): e is Extract<JournalEntry, { kind: K }> => e.kind === k);
 const frames = (r: PieceRecord) => ofKind(r, "frame").map((f) => ({ round: f.round, reason: f.reason }));
@@ -281,7 +288,7 @@ describe("Director — direction change and fresh start", () => {
       t("interpret", { palette: PALETTE, ops: [SKY] }),
       t("compose", { freshStart: { reason: "start over" }, finish: FINISH4 }),
     ];
-    const h = run({ script: turns });
+    const h = run({ script: turns, engine: inspectable() });
     const rec = await h.handle.done;
     const { summary } = await h.engine.summary();
     expect(summary.dominant[0]?.color).toBe(PALETTE[0]);
@@ -295,7 +302,7 @@ describe("Director — direction change and fresh start", () => {
       t("interpret", { ops: [{ op: "fill", params: { color: "#224466" } }] }),
       t("compose", { freshStart: { reason: "again" }, finish: FINISH4 }),
     ];
-    const h = run({ script: turns });
+    const h = run({ script: turns, engine: inspectable() });
     await h.handle.done;
     const { summary } = await h.engine.summary();
     expect(summary.dominant[0]?.color).toBe("#224466");
@@ -366,9 +373,9 @@ describe("Director — rerun", () => {
   });
 
   it("is deterministic: the same seed and turns give the same canvas", async () => {
-    const a = run({ script: happyTurns() });
+    const a = run({ script: happyTurns(), engine: inspectable() });
     await a.handle.done;
-    const b = run({ script: happyTurns() });
+    const b = run({ script: happyTurns(), engine: inspectable() });
     await b.handle.done;
     expect((await a.engine.summary()).summary).toEqual((await b.engine.summary()).summary);
   });

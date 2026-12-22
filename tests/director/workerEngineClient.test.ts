@@ -42,3 +42,22 @@ describe("WorkerEngineClient errors", () => {
     expect(sent[1]).toMatchObject({ kind: "summary", markLook: false });
   });
 });
+
+describe("WorkerEngineClient dispose", () => {
+  it("terminates once, is safe to call twice, and later calls reject instead of hanging", async () => {
+    const w = fake();
+    let terminated = 0;
+    let posted = 0;
+    w.terminate = () => { terminated++; };
+    w.postMessage = () => { posted++; };
+    const c = new WorkerEngineClient(w as unknown as Worker);
+    const pending = c.summary();
+    c.dispose();
+    c.dispose();
+    expect(terminated).toBe(1);
+    expect(posted).toBe(2); // the summary and one dispose message
+    await expect(pending).rejects.toThrow(/disposed/);
+    await expect(c.summary()).rejects.toThrow(/disposed/);
+    expect(posted).toBe(2);
+  });
+});
