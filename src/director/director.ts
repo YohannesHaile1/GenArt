@@ -158,6 +158,8 @@ class PieceRun {
   private openArgs: Parameters<ArtistBackend["open"]>[0] | null = null;
   private systemPrompt = "";
   private okTurns = 0;
+  /** The artist lost its conversation after painting: every turn sends the catch-up until one succeeds. */
+  private catchUpOwed = false;
   private largeContextNoticed = false;
   /** Set while a backend turn is in flight: aborts it (interrupt + end the wait). */
   private inflight: ((sig: EndSignal) => void) | null = null;
@@ -393,18 +395,22 @@ class PieceRun {
           reopening = this.sessionWasOpen;
           this.session = await this.deps.backend.open(this.openArgs);
           this.sessionWasOpen = true;
-          if (reopening && this.okTurns > 0) send = await this.catchUp(reopenMsg);
           this.checkLive();
         }
+        if (this.catchUpOwed) send = await this.catchUp(reopenMsg);
         const turn = await this.turnOnce(round, this.session, send);
         this.okTurns++;
+        this.catchUpOwed = false;
         return turn;
       } catch (e) {
         if (e instanceof EndSignal) throw e;
         if (this.stopRequested) throw new EndSignal("user_stop");
         const be = e instanceof BackendError ? e : new BackendError("internal", errText(e));
         if (be.code === "interrupted") throw be; // not ours: nothing sensible to retry
-        if (be.code === "aborted" || be.code === "helper_down") this.session = null;
+        if (be.code === "aborted" || be.code === "helper_down") {
+          if (this.session && this.okTurns > 0) this.catchUpOwed = true;
+          this.session = null;
+        }
         if (afterRetry && be.code === "aborted" && !reopening) continue; // the resend found the session gone: reopen now
         await this.pauseFor(round, be.code, be.message, be.resetsAt);
         afterRetry = true;
@@ -484,11 +490,18 @@ class PieceRun {
   /** Pause the piece clock, report, and wait. Resolves on retry; throws an EndSignal on end()/stop(). */
   private async pauseFor(round: number, code: string, message: string, resetsAt?: number): Promise<void> {
     this.budgets.pause();
+    // The decision handler is in place before anyone hears of the pause: a retry/end/stop sent from a
+    // `paused` listener, or during the journal flush below, is kept (the first decision wins).
+    const decision = this.stopRequested
+      ? Promise.resolve<Decision>("stop")
+      : new Promise<Decision>((resolve) => {
+          this.decide = (d) => { this.decide = null; resolve(d); };
+        });
     this.notice("error", message, round);
     this.emit(resetsAt === undefined ? { type: "paused", code, message } : { type: "paused", code, message, resetsAt });
     const pending = this.journal.drainUnflushed();
     if (pending.length) await this.save("journal", () => this.deps.store.appendJournal(this.id, pending), round);
-    const d: Decision = this.stopRequested ? "stop" : await new Promise<Decision>((resolve) => { this.decide = resolve; });
+    const d = await decision;
     this.decide = null;
     if (d === "stop") throw new EndSignal("user_stop");
     if (d === "end") throw new EndSignal("error");
