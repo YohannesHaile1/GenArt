@@ -50,7 +50,8 @@ Stages (a guide, not a script; you may step back or skip):
 - evolve: keep what works, rework what does not, deepen the mood.
 - refine: unify, soften, add final accents and details.
 Report your current stage each reply. If you abandon a concept, declare changeDirection with a reason (canvas kept). freshStart wipes the canvas first; it is costly, use rarely.
-Time, rounds and token usage are reported every round. Use requestLook to see the canvas next round. On FINAL ROUND you must finish with a verdict: rating 1 (failure) to 5 (success) and an honest reason.`;
+Time, rounds and token usage are reported every round. Use requestLook to see the canvas next round. On FINAL ROUND you must finish with a verdict: rating 1 (failure) to 5 (success) and an honest reason.
+Pacing: a piece is meant to use most of its time and rounds. A readable first pass is a start, not an ending. Each round, name one concrete weakness you see and fix it with your ops. Build from big to small: masses and light first, then the details that make the subject recognisable (eyes, limbs, the edges and parts of objects) with small regions, then texture, edges and accents. While a round message says "Plenty of time", do not set finish: keep improving. After that, finishing is your call.`;
 
 const RULES = `# Rules for every reply
 Reply with exactly one JSON object matching the schema, nothing else.
@@ -89,6 +90,11 @@ export function buildSystemPrompt(i: { prompt: string; memory: MemorySnapshot; o
   ].join("\n\n");
 }
 
+/** Below both of these (with the default 240 s / 20 rounds: about a third left), the "keep painting" line is dropped. */
+export const KEEP_PAINTING_TIME_SEC = 80;
+export const KEEP_PAINTING_ROUNDS = 6;
+export const KEEP_PAINTING = "Plenty of time and rounds left: do not finish this round. Name the weakest part of the canvas and improve it.";
+
 export interface RoundInfo {
   round: number;
   stage: Stage | null;
@@ -125,6 +131,7 @@ export function buildRoundMessage(r: RoundInfo): string {
     if (r.look) lines.push("LOOK: the current canvas is attached.");
   }
   if (r.isFinal) lines.push("FINAL ROUND: finish now with your verdict.");
+  else if (r.round > 1 && r.timeLeftSec > KEEP_PAINTING_TIME_SEC && r.roundsLeft > KEEP_PAINTING_ROUNDS) lines.push(KEEP_PAINTING);
   return lines.join("\n");
 }
 
