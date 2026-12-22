@@ -5,10 +5,15 @@ import { openDb, QuotaError, type Db } from "../../src/storage/idb";
 import { IdbPieceStore, onStorageError, type PieceMeta } from "../../src/storage/pieces";
 import { DEFAULT_SETTINGS, type JournalEntry, type PieceRecord } from "../../src/shared/types";
 import { EMPTY_MEMORY } from "../../src/director/stores";
+import { heartbeatLocks, noPieceLocks, STALE_MS, webLocks } from "../../src/storage/pieceLock";
+import { FakeLockManager } from "./fakeLocks";
 
 let n = 0;
 const name = () => `pieces-db-${++n}`;
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 
 function rec(id: string, createdAt: number, over: Partial<PieceRecord> = {}): PieceRecord {
   return {
@@ -87,10 +92,11 @@ describe("IdbPieceStore", () => {
 
   it("recoverInterrupted marks in_progress as error with notice", async () => {
     const db = await openDb(name());
+    const closedTab = new IdbPieceStore(db, noPieceLocks); // its tab is gone: nothing marks the piece live
+    await closedTab.create(rec("a", 1));
+    await closedTab.appendJournal("a", [thought(1)]);
+    await closedTab.create(rec("done", 2, { endedBy: "artist" }));
     const s = new IdbPieceStore(db);
-    await s.create(rec("a", 1));
-    await s.appendJournal("a", [thought(1)]);
-    await s.create(rec("done", 2, { endedBy: "artist" }));
     expect(await s.recoverInterrupted()).toBe(1);
     const a = (await s.get("a"))!;
     expect(a.endedBy).toBe("error");
@@ -109,7 +115,7 @@ describe("IdbPieceStore", () => {
     const db = await openDb(name());
     const s = new IdbPieceStore(db);
     await s.create(rec("a", 1));
-    const failing: Db = { ...db, put: () => Promise.reject(new QuotaError()) };
+    const failing: Db = { ...db, put: () => Promise.reject(new QuotaError()), putMany: () => Promise.reject(new QuotaError()) };
     const s2 = new IdbPieceStore(failing);
     const cb = vi.fn();
     const off = onStorageError(cb);
@@ -155,19 +161,103 @@ describe("IdbPieceStore", () => {
     db.close();
   });
 
-  it("recovery finds in_progress pieces when meta write failed, and repairs meta", async () => {
+  it("record and meta are written in one transaction: a failed write leaves neither", async () => {
     const db = await openDb(name());
-    const failMeta: Db = {
-      ...db,
-      put: (store, key, value) => (store === "pieceMeta" ? Promise.reject(new Error("meta fail")) : db.put(store, key, value)),
-    };
-    await expect(new IdbPieceStore(failMeta).create(rec("a", 1))).rejects.toThrow("meta fail");
+    const failing: Db = { ...db, putMany: () => Promise.reject(new QuotaError()) };
+    await expect(new IdbPieceStore(failing, noPieceLocks).create(rec("a", 1))).rejects.toBeInstanceOf(QuotaError);
     const s = new IdbPieceStore(db);
+    expect(await s.get("a")).toBeUndefined();
     expect(await s.list()).toHaveLength(0);
-    expect(await s.recoverInterrupted()).toBe(1);
-    expect((await s.get("a"))?.endedBy).toBe("error");
-    expect((await s.list())[0]?.endedBy).toBe("error");
+    // and every write goes through one putMany covering both stores
+    const calls: string[][] = [];
+    const spy: Db = { ...db, putMany: (e) => (calls.push(e.map((x) => x.store)), db.putMany(e)) };
+    const s2 = new IdbPieceStore(spy, noPieceLocks);
+    await s2.create(rec("b", 2));
+    await s2.appendJournal("b", [thought(1)]);
+    await s2.finalize(rec("b", 2, { endedBy: "artist" }));
+    expect(calls).toEqual([["pieces", "pieceMeta"], ["pieces", "pieceMeta"], ["pieces", "pieceMeta"]]);
     db.close();
+  });
+
+  it("recovery repairs meta that drifted from its record (e.g. written by an older build)", async () => {
+    const db = await openDb(name());
+    const s = new IdbPieceStore(db, noPieceLocks);
+    await s.create(rec("a", 1));
+    // the finished record landed, its meta did not
+    await db.put("pieces", "a", rec("a", 1, { endedBy: "artist", finalImageId: "piece/a/final", rounds: 4 }));
+    // a record whose meta is gone (a delete that failed half-way) is not brought back
+    await db.put("pieces", "deleting", rec("deleting", 2, { endedBy: "artist" }));
+    expect(await new IdbPieceStore(db).recoverInterrupted()).toBe(0);
+    const list = await s.list();
+    expect(list.map((m) => m.id)).toEqual(["a"]);
+    expect(list[0]).toMatchObject({ endedBy: "artist", finalImageId: "piece/a/final", rounds: 4 });
+    db.close();
+  });
+
+  describe("recovery and other tabs", () => {
+    it("Web Locks: skips a piece still painting in another tab, marks it once that tab is gone", async () => {
+      const db = await openDb(name());
+      const lm = new FakeLockManager();
+      const painting = new IdbPieceStore(db, webLocks(lm));
+      await painting.create(rec("a", 1));
+      await painting.appendJournal("a", [thought(1)]);
+      const secondTab = new IdbPieceStore(db, webLocks(lm));
+      expect(await secondTab.recoverInterrupted()).toBe(0);
+      const live = (await secondTab.get("a"))!;
+      expect(live.endedBy).toBe("in_progress");
+      expect(live.journal.some((e) => e.kind === "notice")).toBe(false);
+      lm.dropAll(); // the painting tab closed
+      await new Promise((r) => setTimeout(r, 0));
+      expect(await secondTab.recoverInterrupted()).toBe(1);
+      expect((await secondTab.get("a"))?.endedBy).toBe("error");
+      db.close();
+    });
+
+    it("Web Locks: finalize releases the piece's lock", async () => {
+      const db = await openDb(name());
+      const lm = new FakeLockManager();
+      const s = new IdbPieceStore(db, webLocks(lm));
+      await s.create(rec("a", 1));
+      expect((await lm.query()).held).toHaveLength(1);
+      await s.finalize(rec("a", 1, { endedBy: "artist" }));
+      await new Promise((r) => setTimeout(r, 0));
+      expect((await lm.query()).held).toHaveLength(0);
+      db.close();
+    });
+
+    it("Web Locks: a failed create releases the lock", async () => {
+      const db = await openDb(name());
+      const lm = new FakeLockManager();
+      const failing: Db = { ...db, putMany: () => Promise.reject(new QuotaError()) };
+      await expect(new IdbPieceStore(failing, webLocks(lm)).create(rec("a", 1))).rejects.toBeInstanceOf(QuotaError);
+      await new Promise((r) => setTimeout(r, 0));
+      expect((await lm.query()).held).toHaveLength(0);
+      db.close();
+    });
+
+    it("freshness fallback (no navigator.locks): skips a piece with a fresh heartbeat, marks it once stale", async () => {
+      const db = await openDb(name());
+      let now = 1_000_000;
+      const painting = new IdbPieceStore(db, heartbeatLocks(localStorage, { now: () => now }));
+      await painting.create(rec("a", 1));
+      const secondTab = new IdbPieceStore(db, heartbeatLocks(localStorage, { now: () => now }));
+      expect(await secondTab.recoverInterrupted()).toBe(0);
+      expect((await secondTab.get("a"))?.endedBy).toBe("in_progress");
+      now += STALE_MS + 1; // the painting tab stopped beating
+      expect(await secondTab.recoverInterrupted()).toBe(1);
+      expect((await secondTab.get("a"))?.endedBy).toBe("error");
+      db.close();
+    });
+
+    it("the default store in jsdom (no navigator.locks) uses the heartbeat fallback", async () => {
+      const db = await openDb(name());
+      const painting = new IdbPieceStore(db);
+      await painting.create(rec("a", 1));
+      expect(await new IdbPieceStore(db).recoverInterrupted()).toBe(0);
+      await painting.finalize(rec("a", 1, { endedBy: "artist" }));
+      expect(localStorage.getItem("genart-piece-alive/a")).toBeNull();
+      db.close();
+    });
   });
 
   it("failure mid-delete leaves no ghost list entry", async () => {
