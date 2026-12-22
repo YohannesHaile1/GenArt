@@ -1,14 +1,20 @@
-import type { AppServices } from "../../app/services";
+import { triggerDownload, type AppServices } from "../../app/services";
 import type { DirectorEvent, PieceHandle } from "../../director/director";
 import { DEFAULT_SETTINGS, type GenerationSettings } from "../../shared/types";
 import { createCanvasView } from "../canvasView";
 import { h } from "../dom";
+import { go } from "../router";
+import { createFilmstrip } from "./filmstrip";
+import { showFinished } from "./finishedPanel";
 import { createHeader } from "./header";
+import { createJournalView } from "./journalView";
+import { showLightbox } from "./lightbox";
+import { showPaused } from "./pausedOverlay";
 import { createPromptForm } from "./promptForm";
 import { createStageMeter } from "./stageMeter";
 
 const HEALTH_POLL_MS = 15000;
-const EVENT_TYPES = ["journal", "progress", "canvas", "ended"] as const;
+const EVENT_TYPES = ["journal", "thought_delta", "progress", "frame", "paused", "canvas", "ended"] as const;
 
 export function mountStudio(root: HTMLElement, services: AppServices, opts: { rerun?: string } = {}): { dispose(): void } {
   let disposed = false;
@@ -16,32 +22,91 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
   let detach: (() => void) | null = null;
   let form: ReturnType<typeof createPromptForm> | null = null;
   let helperReady = false;
+  let removePaused: (() => void) | null = null;
+  let removeFinished: (() => void) | null = null;
+  let journal = createJournalView();
+  let filmstrip = createFilmstrip((blob, label) => showLightbox(blob, label));
 
   const header = createHeader(() => handle?.stop());
   const meter = createStageMeter();
   const notice = h("p", { class: "studio-notice muted", role: "status" });
   const canvasHost = h("div", { class: "canvas-wrap" });
   const formHost = h("div", { class: "form-host" }, h("p", { class: "muted" }, "Loading…"));
+  const journalHost = h("div", { class: "journal" }, journal.el);
+  const filmHost = h("div", { class: "filmstrip" }, filmstrip.el);
+  const overlayHost = h("div", { class: "overlay-host" });
   const canvas = createCanvasView(canvasHost, 512);
   const layout = h(
     "div",
     { class: "studio" },
     h("div", { class: "studio-top" }, meter.el, header.el),
-    h("div", { class: "studio-canvas" }, canvasHost, notice),
-    h("div", { class: "studio-side" }, formHost, h("div", { class: "journal" })),
-    h("div", { class: "filmstrip" }),
+    h("div", { class: "studio-canvas" }, canvasHost, overlayHost, notice),
+    h("div", { class: "studio-side" }, formHost, journalHost),
+    filmHost,
   );
   root.replaceChildren(layout);
+
+  const clearOverlays = (): void => {
+    removePaused?.();
+    removePaused = null;
+    removeFinished?.();
+    removeFinished = null;
+  };
+
+  const resetPanels = (): void => {
+    clearOverlays();
+    journal.dispose();
+    filmstrip.dispose();
+    journal = createJournalView();
+    filmstrip = createFilmstrip((blob, label) => showLightbox(blob, label));
+    journalHost.replaceChildren(journal.el);
+    filmHost.replaceChildren(filmstrip.el);
+  };
 
   const onEvent = (ev: DirectorEvent): void => {
     if (disposed) return;
     switch (ev.type) {
       case "canvas": canvas.draw(ev.bitmap); break;
       case "progress": header.update(ev); meter.set(ev.stage); break;
-      case "journal": if (ev.entry.kind === "stage") meter.set(ev.entry.to); break;
+      case "journal":
+        journal.add(ev.entry);
+        if (ev.entry.kind === "stage") meter.set(ev.entry.to);
+        break;
+      case "thought_delta": journal.thoughtDelta(ev.round, ev.text); break;
+      case "frame":
+        filmstrip.add(ev.frameId, ev.blob, ev.round, ev.reason);
+        journal.frameBlob(ev.frameId, ev.blob);
+        break;
+      case "paused": {
+        removePaused?.();
+        const current = handle;
+        const dismiss = (): void => { removePaused?.(); removePaused = null; };
+        removePaused = showPaused(overlayHost, ev, {
+          retry: () => { dismiss(); current?.retry(); },
+          end: () => { dismiss(); current?.end(); },
+        });
+        break;
+      }
       case "ended": {
+        removePaused?.();
+        removePaused = null;
         header.setRunning(false);
         meter.finish(ev.record.verdict?.reason ?? `Ended: ${ev.record.endedBy}`);
+        const rec = ev.record;
+        removeFinished = showFinished(overlayHost, rec, {
+          exportPng: () => {
+            services.exportPiece(rec.id, rec.settings.exportSize)
+              .then(({ blob, filename }) => triggerDownload(blob, filename))
+              .catch((e: unknown) => { notice.textContent = `Could not export: ${e instanceof Error ? e.message : String(e)}`; });
+          },
+          rerun: () => {
+            services.rerunSettings(rec.id)
+              .then((r) => { if (!disposed) begin(r.prompt, r.settings, r.rerunOf); })
+              .catch((e: unknown) => { notice.textContent = `Could not rerun: ${e instanceof Error ? e.message : String(e)}`; });
+          },
+          newPiece: () => { clearOverlays(); meter.set(null); },
+          openInGallery: () => go({ name: "piece", id: rec.id }),
+        });
         form?.setEnabled(true);
         handle = null;
         break;
@@ -52,6 +117,9 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
 
   const begin = (prompt: string, settings: GenerationSettings, rerunOf?: string): void => {
     notice.textContent = "";
+    detach?.();
+    detach = null;
+    resetPanels();
     form?.setEnabled(false);
     meter.set(null);
     let h2: PieceHandle;
@@ -122,6 +190,9 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
       detach = null;
       handle?.stop();
       handle = null;
+      clearOverlays();
+      journal.dispose();
+      filmstrip.dispose();
     },
   };
 }
