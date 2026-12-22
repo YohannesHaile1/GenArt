@@ -82,3 +82,29 @@ describe("idb", () => {
     db.close();
   });
 });
+
+describe("idb putMany", () => {
+  it("writes several stores in one transaction", async () => {
+    const db = await openDb(name());
+    await db.putMany([
+      { store: "pieces", key: "a", value: { id: "a" } },
+      { store: "pieceMeta", key: "a", value: { id: "a", createdAt: 1 } },
+    ]);
+    expect(await db.get("pieces", "a")).toEqual({ id: "a" });
+    expect(await db.get("pieceMeta", "a")).toEqual({ id: "a", createdAt: 1 });
+    db.close();
+  });
+
+  it("is atomic: if one put fails, none is written", async () => {
+    const db = await openDb(name());
+    await expect(
+      db.putMany([
+        { store: "pieces", key: "a", value: { id: "a" } },
+        { store: "pieceMeta", key: "a", value: { id: "a", bad: () => 1 } },
+      ]),
+    ).rejects.toBeDefined();
+    expect(await db.get("pieces", "a")).toBeUndefined();
+    expect(await db.get("pieceMeta", "a")).toBeUndefined();
+    db.close();
+  });
+});

@@ -12,6 +12,8 @@ export class QuotaError extends Error {
 export interface Db {
   get<T>(store: StoreName, key: string): Promise<T | undefined>;
   put<T>(store: StoreName, key: string, value: T): Promise<void>;
+  /** Several puts, across stores, in one transaction: all land or none do. */
+  putMany(entries: { store: StoreName; key: string; value: unknown }[]): Promise<void>;
   delete(store: StoreName, key: string): Promise<void>;
   deletePrefix(store: StoreName, prefix: string): Promise<void>;
   list<T>(store: StoreName, opts?: { index?: "createdAt"; direction?: "next" | "prev" }): Promise<T[]>;
@@ -77,18 +79,34 @@ function wrap(db: IDBDatabase): Db {
     mode: IDBTransactionMode,
     fn: (s: IDBObjectStore, setResult: (r: R) => void) => void,
   ): Promise<R> {
+    return runTx<R>([store], mode, (tx, set) => fn(tx.objectStore(store), set));
+  }
+
+  function runTx<R>(
+    stores: StoreName[],
+    mode: IDBTransactionMode,
+    fn: (tx: IDBTransaction, setResult: (r: R) => void) => void,
+  ): Promise<R> {
     return new Promise<R>((resolve, reject) => {
+      let tx: IDBTransaction | undefined;
       try {
-        const tx = db.transaction(store, mode);
+        tx = db.transaction(stores, mode);
+        const t = tx;
         let result: R;
-        tx.oncomplete = () => resolve(result);
+        t.oncomplete = () => resolve(result);
         const fail = (err: unknown) => reject(mapError(err ?? new Error("IndexedDB transaction failed")));
-        tx.onerror = (ev) => fail((ev.target as IDBRequest | null)?.error ?? tx.error);
-        tx.onabort = () => fail(tx.error);
-        fn(tx.objectStore(store), (r) => {
+        t.onerror = (ev) => fail((ev.target as IDBRequest | null)?.error ?? t.error);
+        t.onabort = () => fail(t.error);
+        fn(t, (r) => {
           result = r;
         });
       } catch (e) {
+        // e.g. DataCloneError from a put: abort so earlier requests in this transaction are rolled back
+        try {
+          tx?.abort();
+        } catch {
+          // already finished
+        }
         reject(mapError(e));
       }
     });
@@ -104,6 +122,14 @@ function wrap(db: IDBDatabase): Db {
       const v = await encode(value);
       await run<void>(store, "readwrite", (s) => {
         s.put(v, key);
+      });
+    },
+    async putMany(entries) {
+      const encoded = await Promise.all(entries.map(async (e) => ({ ...e, value: await encode(e.value) })));
+      const stores = [...new Set(encoded.map((e) => e.store))];
+      if (stores.length === 0) return;
+      await runTx<void>(stores, "readwrite", (tx) => {
+        for (const e of encoded) tx.objectStore(e.store).put(e.value, e.key);
       });
     },
     delete: (store, key) =>
