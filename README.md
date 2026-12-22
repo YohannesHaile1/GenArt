@@ -61,21 +61,27 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P3-T4 HelperBackend client & live test | ✅ merged; live test passes (after dropping `$schema` from the turn schema) |
 | P4-T1 Stores, budgets, schema, validation | ✅ merged |
 | P4-T2 Prompts | ✅ merged |
-| P4-T3 Director round loop | 🟡 built (commit `48478c6` on `worktree-agent-aaabddcf6110d9393`), in review |
-| P4-T4 Pause, stop, hard stop, reflect hook | ⬜ waiting on P4-T3 |
+| P4-T3 Director round loop | ✅ merged |
+| P4-T4 Pause, stop, hard stop, reflect hook | 🔵 in progress (wave 1) |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
-| P5-T2 Reflection & memory merge | ⬜ waiting on P4-T4 |
-| P5-T3 Export & rerun | ⬜ waiting on P5-T2, P3-T4 |
+| P5-T2 Reflection & memory merge | 🔵 in progress (wave 1) |
+| P5-T3 Export & rerun | ⬜ wave 2 (after P5-T2) |
 | P6-T1 App shell, router, settings | ✅ merged |
-| P6-T2 Studio idle, header, stage meter, canvas | ⬜ waiting on P4-T3, P5-T3 |
-| P6-T3 Journal, filmstrip, overlays | ⬜ waiting on P6-T2, P4-T4 |
-| P6-T4 Gallery, piece detail, memory view | ⬜ waiting on P6-T3, P5-T3 |
+| P6-T2 Studio idle, header, stage meter, canvas | 🔵 in progress (wave 1) |
+| P6-T3 Journal, filmstrip, overlays | ⬜ wave 2 (after P6-T2, P4-T4) |
+| P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
-| P7-T2 Live tuning & quality pass | ⬜ waiting on everything |
+| P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
-**22 of 30 merged.** At the last merge (P3-T4 + schema fix), all 622 tests passed, and typecheck and build were clean.
+**23 of 30 merged.** At the last merge (P4-T3), all 645 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
-1. P4-T3 is in review. Fix any Critical or Important findings, then merge.
-2. Then work through the chain: P4-T4 → P5-T2 → P5-T3 → P6-T2 → P6-T3 → P6-T4 → P7-T2.
+The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
+
+- **Wave 1 (running):** P4-T4 (Director: pause, stop, recovery), P5-T2 (reflection and memory), P6-T2 (Studio screen). `src/app/services.ts` holds only the `AppServices` interface for now, so the UI can build against it before P5-T3 fills it in.
+- **Wave 2:** P5-T3 (services, export, rerun) and P6-T3 (journal, filmstrip, live wiring in `main.ts`).
+- **Wave 3:** P6-T4 (gallery, piece detail, memory view).
+- **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
+
+Each task: implementer agent → reviewer agent → fix rounds if needed → merge → run the three checks.
