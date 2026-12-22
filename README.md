@@ -61,7 +61,7 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P3-T4 HelperBackend client & live test | ✅ merged; live test passes (after dropping `$schema` from the turn schema) |
 | P4-T1 Stores, budgets, schema, validation | ✅ merged |
 | P4-T2 Prompts | ✅ merged |
-| P4-T3 Director round loop | 🔵 in progress (restarted 2026-12-21 from `d33f558`) |
+| P4-T3 Director round loop | 🟡 built (commit `48478c6` on `worktree-agent-aaabddcf6110d9393`), in review |
 | P4-T4 Pause, stop, hard stop, reflect hook | ⬜ waiting on P4-T3 |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
 | P5-T2 Reflection & memory merge | ⬜ waiting on P4-T4 |
@@ -77,5 +77,5 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 
 ### Next steps
 
-1. P4-T3 is being built. When it reports: review, fix any Critical or Important findings, merge. 
+1. P4-T3 is in review. Fix any Critical or Important findings, then merge.
 2. Then work through the chain: P4-T4 → P5-T2 → P5-T3 → P6-T2 → P6-T3 → P6-T4 → P7-T2.
