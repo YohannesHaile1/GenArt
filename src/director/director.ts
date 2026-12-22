@@ -5,13 +5,13 @@ import type {
   ArtistTurn, Color, EndReason, FrameReason, GenerationSettings, MemorySnapshot, OpCall, OpResult,
   PieceRecord, Stage, TechniqueDef, Usage, Verdict,
 } from "../shared/types";
-import type { ArtistBackend, SessionRef } from "./backend";
-import { Budgets, weightedUsage, ZERO_USAGE } from "./budgets";
+import { BackendError, type ArtistBackend, type SessionRef } from "./backend";
+import { addUsage, Budgets, weightedUsage, ZERO_USAGE } from "./budgets";
 import { realClock, type Clock } from "./clock";
 import type { EngineClient } from "./engineClient";
 import { newId } from "./ids";
 import { Journal } from "./journal";
-import { buildRoundMessage, buildSystemPrompt, MAX_TECHNIQUES } from "./prompts";
+import { buildCatchUpMessage, buildRoundMessage, buildSystemPrompt, MAX_TECHNIQUES } from "./prompts";
 import { ARTIST_TURN_SCHEMA } from "./schema";
 import { EMPTY_MEMORY, type MemoryStore, type PieceStore } from "./stores";
 import { validateTurn, type ValidationCtx } from "./validate";
@@ -80,6 +80,9 @@ const FALLBACK_BG: Color = "#000000";
 // Mirrors budgets.ts isFinal() thresholds, only to name the reason a final round ended the piece.
 const FINAL_USAGE_PCT = 85;
 const FINAL_TIME_MS = 30_000;
+const LARGE_CONTEXT_TOKENS = 60_000;
+const CATCH_UP_THOUGHTS = 3;
+const REFLECT_ON: ReadonlySet<EndReason> = new Set<EndReason>(["artist", "time", "rounds"]);
 
 export const repairMessage = (error: string): string =>
   `Your last reply could not be used: ${error}. Reply again with one valid JSON object.`;
@@ -129,6 +132,15 @@ export class Director {
 }
 
 interface Outcome { endedBy: EndReason; verdict: Verdict | null }
+type Msg = { text: string; image?: string };
+type Decision = "retry" | "end" | "stop";
+
+/** Thrown inside the loop to end the piece at once (stop, hard time stop, end() during a pause). */
+class EndSignal extends Error {
+  constructor(readonly endedBy: EndReason) {
+    super(`piece ended: ${endedBy}`);
+  }
+}
 
 /** One piece: the round loop of design phase 4 §4 and finishing (§6). */
 class PieceRun {
@@ -141,6 +153,17 @@ class PieceRun {
   private readonly budgets: Budgets;
   private record!: PieceRecord;
   private session: SessionRef | null = null;
+  /** A session was open once; reopening it means the artist must be caught up. */
+  private sessionWasOpen = false;
+  private openArgs: Parameters<ArtistBackend["open"]>[0] | null = null;
+  private systemPrompt = "";
+  private okTurns = 0;
+  private largeContextNoticed = false;
+  /** Set while a backend turn is in flight: aborts it (interrupt + end the wait). */
+  private inflight: ((sig: EndSignal) => void) | null = null;
+  /** Set while paused: resolves the pause. */
+  private decide: ((d: Decision) => void) | null = null;
+  private finished = false;
 
   private stage: Stage | null = null;
   private palette: Color[] = [];
@@ -164,10 +187,9 @@ class PieceRun {
     const done = Promise.resolve().then(() => this.run());
     this.handle = {
       events: this.events,
-      // Happy-path stop: honoured at the next round boundary. Interrupt/pause/retry/end arrive in P4-T4.
-      stop: () => { this.stopRequested = true; },
-      retry: () => {},
-      end: () => {},
+      stop: () => this.requestStop(),
+      retry: () => this.decide?.("retry"),
+      end: () => this.decide?.("end"),
       done,
     };
   }
@@ -176,14 +198,27 @@ class PieceRun {
     this.events.dispatchEvent(new CustomEvent(ev.type, { detail: ev }));
   }
 
+  /** Idempotent. Aborts an in-flight turn or a pause; otherwise honoured at the next check. */
+  private requestStop(): void {
+    if (this.stopRequested || this.finished) return;
+    this.stopRequested = true;
+    if (this.inflight) this.inflight(new EndSignal("user_stop"));
+    else this.decide?.("stop");
+  }
+
   private async run(): Promise<PieceRecord> {
     let outcome: Outcome;
     try {
       outcome = await this.paint();
     } catch (e) {
-      this.journal.add(this.lastRound, { kind: "notice", level: "error", text: errText(e) });
-      outcome = { endedBy: "error", verdict: null };
+      if (e instanceof EndSignal) {
+        outcome = { endedBy: e.endedBy, verdict: null };
+      } else {
+        this.journal.add(this.lastRound, { kind: "notice", level: "error", text: errText(e) });
+        outcome = { endedBy: "error", verdict: null };
+      }
     }
+    this.finished = true;
     return this.finish(outcome);
   }
 
@@ -209,7 +244,7 @@ class PieceRun {
   }
 
   private async paint(): Promise<Outcome> {
-    const { engine, backend, store } = this.deps;
+    const { engine, store } = this.deps;
     const s = this.settings;
     const memory = await this.loadMemory();
     this.record = {
@@ -230,14 +265,14 @@ class PieceRun {
     if (this.input.rerunOf !== undefined) this.record.isRerunOf = this.input.rerunOf;
     await this.save("piece", () => store.create(structuredClone({ ...this.record, journal: [...this.journal.entries] })));
 
-    await engine.init({ size: s.canvasSize, seed: s.seed });
+    await this.eng(0, () => engine.init({ size: s.canvasSize, seed: s.seed }));
     const ops = listOps();
     const opNames: ReadonlySet<string> = new Set(ops.map((o) => o.name));
-    const systemPrompt = buildSystemPrompt({ prompt: this.input.prompt, memory, ops });
+    this.systemPrompt = buildSystemPrompt({ prompt: this.input.prompt, memory, ops });
     this.pieceTechniques = structuredClone(memory.techniques);
+    this.openArgs = { model: s.model, effort: s.effort, systemPrompt: this.systemPrompt, schema: ARTIST_TURN_SCHEMA };
 
-    this.budgets.start(); // active time runs from the first backend call
-    this.session = await backend.open({ model: s.model, effort: s.effort, systemPrompt, schema: ARTIST_TURN_SCHEMA });
+    this.budgets.start(); // active time runs from the first backend call (the session opens inside ask)
 
     let lastCalls: OpCall[] = [];
     let lastResults: OpResult[] = [];
@@ -254,15 +289,15 @@ class PieceRun {
 
       let summaryText: string | null = null;
       if (round > 1) {
-        const { summary, hasBaseline } = await engine.summary(look ? { markLook: true } : undefined);
+        const { summary, hasBaseline } = await this.eng(round, () => engine.summary(look ? { markLook: true } : undefined));
         summaryText = describe(summary, hasBaseline);
       }
       let image: string | undefined;
       if (look) {
-        image = await blobToBase64(await engine.snapshot(LOOK_SNAPSHOT));
+        image = await blobToBase64(await this.eng(round, () => engine.snapshot(LOOK_SNAPSHOT)));
         this.journal.add(round, { kind: "look" });
       }
-      const text = buildRoundMessage({
+      const roundText = (withLook: boolean): string => buildRoundMessage({
         round,
         stage: this.stage,
         timeLeftSec: Math.max(0, Math.round(this.budgets.timeLeftMs() / 1000)),
@@ -272,13 +307,23 @@ class PieceRun {
         lastResults,
         skipped: skippedNext,
         summaryText,
-        look,
+        look: withLook,
         isFinal,
       });
+      const text = roundText(look);
+      // After a lost session: the round message again, as a LOOK, with a fresh image if this round had none.
+      const reopenMsg = async (): Promise<Msg> => {
+        let img = image;
+        if (img === undefined) {
+          img = await blobToBase64(await engine.snapshot(LOOK_SNAPSHOT));
+          this.journal.add(round, { kind: "look" });
+        }
+        return { text: roundText(round > 1), image: img };
+      };
 
       const ctx: ValidationCtx = { opNames, techniques: this.pieceTechniques };
-      const first = validateTurn(await this.ask(round, image === undefined ? { text } : { text, image }), ctx);
-      const v = "error" in first ? validateTurn(await this.ask(round, { text: repairMessage(first.error) }), ctx) : first;
+      const first = validateTurn(await this.ask(round, image === undefined ? { text } : { text, image }, reopenMsg), ctx);
+      const v = "error" in first ? validateTurn(await this.ask(round, { text: repairMessage(first.error) }, reopenMsg), ctx) : first;
 
       let turn: ArtistTurn | null = null;
       let results: OpResult[] = [];
@@ -323,11 +368,131 @@ class PieceRun {
     return this.budgets.timeLeftMs() <= FINAL_TIME_MS ? "time" : "rounds";
   }
 
-  private async ask(round: number, msg: { text: string; image?: string }): Promise<unknown> {
-    if (!this.session) throw new Error("no painting session");
-    const r = await this.deps.backend.turn(this.session, msg, (delta) => this.onThought(round, delta));
-    this.budgets.add(r.usage);
-    return r.turn;
+  // ---------- backend calls, pausing and recovery (design phase 4 §7) ----------
+
+  /** No turn may start after a stop or once active time is used up. */
+  private checkLive(): void {
+    if (this.stopRequested) throw new EndSignal("user_stop");
+    if (this.budgets.timeLeftMs() <= 0) throw new EndSignal("time");
+  }
+
+  /**
+   * Every backend call goes through here. A BackendError pauses the piece until retry()/end()/stop().
+   * Retry resends the same message on the same session, unless the session is gone (aborted/helper_down,
+   * or the resend fails with aborted): then a new session is opened and the artist is caught up.
+   */
+  private async ask(round: number, msg: Msg, reopenMsg: () => Promise<Msg>): Promise<unknown> {
+    let afterRetry = false;
+    for (;;) {
+      this.checkLive();
+      let reopening = false;
+      try {
+        let send = msg;
+        if (!this.session) {
+          if (!this.openArgs) throw new Error("no painting session");
+          reopening = this.sessionWasOpen;
+          this.session = await this.deps.backend.open(this.openArgs);
+          this.sessionWasOpen = true;
+          if (reopening && this.okTurns > 0) send = await this.catchUp(reopenMsg);
+          this.checkLive();
+        }
+        const turn = await this.turnOnce(round, this.session, send);
+        this.okTurns++;
+        return turn;
+      } catch (e) {
+        if (e instanceof EndSignal) throw e;
+        if (this.stopRequested) throw new EndSignal("user_stop");
+        const be = e instanceof BackendError ? e : new BackendError("internal", errText(e));
+        if (be.code === "interrupted") throw be; // not ours: nothing sensible to retry
+        if (be.code === "aborted" || be.code === "helper_down") this.session = null;
+        if (afterRetry && be.code === "aborted" && !reopening) continue; // the resend found the session gone: reopen now
+        await this.pauseFor(round, be.code, be.message, be.resetsAt);
+        afterRetry = true;
+      }
+    }
+  }
+
+  /** One backend turn, raced against Stop and the hard time stop; either interrupts it and discards its reply. */
+  private async turnOnce(round: number, session: SessionRef, msg: Msg): Promise<unknown> {
+    const { backend } = this.deps;
+    let live = true;
+    let abort!: (sig: EndSignal) => void;
+    const aborted = new Promise<never>((_, reject) => { abort = reject; });
+    const fire = (sig: EndSignal): void => {
+      if (!live) return;
+      live = false;
+      this.inflight = null;
+      try {
+        backend.interrupt(session).catch(() => {});
+      } catch {
+        // interrupt is best effort; the wait ends regardless
+      }
+      abort(sig);
+    };
+    this.inflight = fire;
+    // Registered before the turn starts, so at an exact tie the deadline wins.
+    void this.clock.sleep(Math.max(0, this.budgets.timeLeftMs())).then(() => fire(new EndSignal("time")));
+    const p = backend.turn(session, msg, (delta) => { if (live) this.onThought(round, delta); });
+    p.catch(() => {}); // after an abort its rejection is not ours to handle
+    try {
+      const r = await Promise.race([p, aborted]);
+      live = false;
+      this.budgets.add(r.usage);
+      if (r.usage.inputTokens > LARGE_CONTEXT_TOKENS && !this.largeContextNoticed) {
+        this.largeContextNoticed = true;
+        this.notice("warn", `Large context: this turn sent ${r.usage.inputTokens} input tokens; replies may get slower.`, round);
+      }
+      return r.turn;
+    } finally {
+      live = false;
+      if (this.inflight === fire) this.inflight = null;
+    }
+  }
+
+  private async catchUp(reopenMsg: () => Promise<Msg>): Promise<Msg> {
+    const stages: Stage[] = [];
+    const thoughts: string[] = [];
+    const defined = new Set<string>();
+    for (const e of this.journal.entries) {
+      if (e.kind === "stage" && stages.at(-1) !== e.to) stages.push(e.to);
+      else if (e.kind === "thought") thoughts.push(e.text);
+      else if (e.kind === "technique" && e.action === "defined") defined.add(e.name);
+    }
+    const catchUp = buildCatchUpMessage({
+      stages,
+      palette: [...this.palette],
+      lastThoughts: thoughts.slice(-CATCH_UP_THOUGHTS),
+      techniques: this.pieceTechniques.filter((t) => defined.has(t.name)),
+    });
+    const m = await reopenMsg();
+    return m.image === undefined ? { text: `${catchUp}\n\n${m.text}` } : { text: `${catchUp}\n\n${m.text}`, image: m.image };
+  }
+
+  /** Engine rejections (worker crash) pause with code internal; retry re-runs the same engine call. */
+  private async eng<T>(round: number, fn: () => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        return await fn();
+      } catch (e) {
+        if (e instanceof EndSignal) throw e;
+        if (this.stopRequested) throw new EndSignal("user_stop");
+        await this.pauseFor(round, "internal", errText(e));
+      }
+    }
+  }
+
+  /** Pause the piece clock, report, and wait. Resolves on retry; throws an EndSignal on end()/stop(). */
+  private async pauseFor(round: number, code: string, message: string, resetsAt?: number): Promise<void> {
+    this.budgets.pause();
+    this.notice("error", message, round);
+    this.emit(resetsAt === undefined ? { type: "paused", code, message } : { type: "paused", code, message, resetsAt });
+    const pending = this.journal.drainUnflushed();
+    if (pending.length) await this.save("journal", () => this.deps.store.appendJournal(this.id, pending), round);
+    const d: Decision = this.stopRequested ? "stop" : await new Promise<Decision>((resolve) => { this.decide = resolve; });
+    this.decide = null;
+    if (d === "stop") throw new EndSignal("user_stop");
+    if (d === "end") throw new EndSignal("error");
+    this.budgets.resume();
   }
 
   private onThought(round: number, text: string): void {
@@ -362,14 +527,14 @@ class PieceRun {
     this.applyTechniques(round, turn);
 
     if (turn.freshStart) {
-      const bg = this.palette[0] ?? (await engine.summary()).summary.dominant[0]?.color ?? FALLBACK_BG;
-      await engine.fresh({ color: bg });
+      const bg = this.palette[0] ?? (await this.eng(round, () => engine.summary())).summary.dominant[0]?.color ?? FALLBACK_BG;
+      await this.eng(round, () => engine.fresh({ color: bg }));
       await this.frame(round, "fresh_start");
     }
 
     let results: OpResult[] = [];
     if (turn.ops.length) {
-      results = (await engine.runOps({ round, calls: turn.ops, palette: [...this.palette], techniques: runLib })).results;
+      results = (await this.eng(round, () => engine.runOps({ round, calls: turn.ops, palette: [...this.palette], techniques: runLib }))).results;
     }
     turn.ops.forEach((call, i) => {
       const result = results.find((r) => r.index === i) ?? { index: i, ok: false, error: "no result", ms: 0 };
@@ -433,8 +598,9 @@ class PieceRun {
     if (await this.save("frame", () => this.deps.store.putBlob(frameId, blob), round)) {
       this.frameIds.push(frameId);
       this.journal.add(round, { kind: "frame", frameId, reason });
+      // Only stored frames are announced: the UI must never show a frame the gallery cannot load.
+      this.emit({ type: "frame", frameId, blob, round, reason });
     }
-    this.emit({ type: "frame", frameId, blob, round, reason });
   }
 
   /** Storage failures never stop painting: report once per kind+message as a warn notice. */
@@ -525,7 +691,36 @@ class PieceRun {
         // closing is best effort
       }
     }
+    record = await this.reflectOn(record, o.endedBy, round);
     this.emit({ type: "ended", record });
     return record;
+  }
+
+  /** Design phase 4 §6: after the piece clock stopped and the session closed. */
+  private async reflectOn(record: PieceRecord, endedBy: EndReason, round: number): Promise<PieceRecord> {
+    const { reflect, backend, memory, store } = this.deps;
+    if (!reflect || this.input.rerunOf !== undefined || !REFLECT_ON.has(endedBy) || !this.systemPrompt) return record;
+    let res: { usage: Usage | null; error?: string };
+    try {
+      res = await reflect({
+        backend,
+        systemPrompt: this.systemPrompt,
+        record: structuredClone(record),
+        pieceTechniques: structuredClone(this.pieceTechniques),
+        memory,
+      });
+    } catch (e) {
+      res = { usage: null, error: errText(e) };
+    }
+    if (res.error !== undefined) this.notice("warn", `Memory update failed: ${res.error}`, round);
+    const next: PieceRecord = {
+      ...record,
+      journal: [...this.journal.entries],
+      usage: res.usage ? addUsage(record.usage, res.usage) : record.usage,
+    };
+    this.journal.drainUnflushed();
+    await this.save("piece", () => store.finalize(structuredClone(next)), round);
+    this.record = next;
+    return next;
   }
 }
