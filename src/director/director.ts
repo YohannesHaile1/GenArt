@@ -419,6 +419,9 @@ class PieceRun {
         if (be.code === "interrupted") throw be; // not ours: nothing sensible to retry
         if (be.code === "aborted" || be.code === "helper_down") {
           if (this.session && this.okTurns > 0) this.catchUpOwed = true;
+          // Free the dropped session's helper process; best effort (the helper may be down).
+          const dropped = this.session;
+          if (dropped) void Promise.resolve().then(() => this.deps.backend.close(dropped)).catch(() => {});
           this.session = null;
         }
         if (afterRetry && be.code === "aborted" && !reopening) continue; // the resend found the session gone: reopen now
