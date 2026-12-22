@@ -67,22 +67,23 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P4-T4 Pause, stop, hard stop, reflect hook | 🔵 in progress (wave 1) |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
 | P5-T2 Reflection & memory merge | ✅ merged |
-| P5-T3 Export & rerun | 🟡 built (commit `d80bf13`), in review |
+| P5-T3 Export & rerun | ✅ merged |
 | P6-T1 App shell, router, settings | ✅ merged |
-| P6-T2 Studio idle, header, stage meter, canvas | 🟡 fix round 1 done (`d854dd9`), in re-review |
-| P6-T3 Journal, filmstrip, overlays | ⬜ wave 2 (after P6-T2, P4-T4) |
+| P6-T2 Studio idle, header, stage meter, canvas | ✅ merged (after 1 fix round) |
+| P6-T3 Journal, filmstrip, overlays | ⬜ next — starts when P4-T4 merges |
 | P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
-**24 of 30 merged.** At the last merge (P5-T2), all 657 tests passed, and typecheck and build were clean.
+**26 of 30 merged.** At the last merge (P5-T3), all 680 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
 The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
 
-- **Wave 1 (running):** P4-T4 (Director: pause, stop, recovery), P5-T2 (reflection and memory), P6-T2 (Studio screen). `src/app/services.ts` holds only the `AppServices` interface for now, so the UI can build against it before P5-T3 fills it in.
-- **Wave 2:** P5-T3 (services, export, rerun) and P6-T3 (journal, filmstrip, live wiring in `main.ts`).
+- **Done:** P5-T2, P6-T2 and P5-T3 are merged.
+- **Running:** P4-T4 (Director: pause, stop, recovery).
+- **Then:** P6-T3 (journal, filmstrip, paused overlay, live wiring in `main.ts`), which needs P4-T4's pause events.
 - **Wave 3:** P6-T4 (gallery, piece detail, memory view).
 - **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
 
