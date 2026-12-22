@@ -139,7 +139,7 @@ export const DEFAULT_SETTINGS: Omit<GenerationSettings, "seed"> = {
   exportSize: 1024,
   snapshotEvery: 5,
   model: "claude-sonnet-5-5",
-  effort: "low",
+  effort: "medium",
 };
 
 export const STAGES: readonly Stage[] = ["interpret", "compose", "experiment", "evolve", "refine"];
