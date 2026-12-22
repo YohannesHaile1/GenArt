@@ -70,18 +70,19 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P5-T3 Export & rerun | ✅ merged |
 | P6-T1 App shell, router, settings | ✅ merged |
 | P6-T2 Studio idle, header, stage meter, canvas | ✅ merged (after 1 fix round) |
-| P6-T3 Journal, filmstrip, overlays | 🟡 built (commit `9f32fe7`), in review |
-| P6-T4 Gallery, piece detail, memory view | 🔵 in progress (built on top of P6-T3's commit) |
+| P6-T3 Journal, filmstrip, overlays | ✅ merged — the app paints end-to-end (`npm run studio`) |
+| P6-T4 Gallery, piece detail, memory view | 🟡 built (commit `ba382c4`), in review |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
-**27 of 30 merged.** At the last merge (P4-T4), all 701 tests passed, and typecheck and build were clean.
+**28 of 30 merged.** At the last merge (P6-T3), all 732 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
 The remaining work runs in parallel waves. Tasks in a wave touch separate files, so each gets its own agent and worktree.
 
-- **Running:** P6-T3 review (after it merges, the app can paint end-to-end in the browser) and P6-T4 build, in parallel.
+- **The app is usable:** run `npm run studio`. A real short piece was verified end-to-end (real helper, real model, reflection into memory).
+- **Running:** P6-T4 review (gallery, piece detail, memory view).
 - **Wave 3:** P6-T4 (gallery, piece detail, memory view).
 - **Wave 4:** P7-T2 (live tuning and quality pass), then a final whole-branch review.
 
