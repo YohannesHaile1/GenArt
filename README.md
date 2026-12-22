@@ -64,16 +64,16 @@ Agents stop when a session ends. Before restarting a task, check its worktree wi
 | P4-T3 Director round loop | ✅ merged |
 | P4-T4 Pause, stop, hard stop, reflect hook | 🔵 in progress (wave 1) |
 | P5-T1 PieceStore & MemoryStore | ✅ merged |
-| P5-T2 Reflection & memory merge | 🔵 in progress (wave 1) |
-| P5-T3 Export & rerun | ⬜ wave 2 (after P5-T2) |
+| P5-T2 Reflection & memory merge | ✅ merged |
+| P5-T3 Export & rerun | 🔵 in progress (wave 2, started early) |
 | P6-T1 App shell, router, settings | ✅ merged |
-| P6-T2 Studio idle, header, stage meter, canvas | 🔵 in progress (wave 1) |
+| P6-T2 Studio idle, header, stage meter, canvas | 🟡 built (commit `1500951`), in review |
 | P6-T3 Journal, filmstrip, overlays | ⬜ wave 2 (after P6-T2, P4-T4) |
 | P6-T4 Gallery, piece detail, memory view | ⬜ wave 3 (after P6-T3, P5-T3) |
 | P7-T1 Engine benchmarks & optimisation | ✅ merged (`color_shift` reclassified as medium cost) |
 | P7-T2 Live tuning & quality pass | ⬜ wave 4 (after everything) |
 
-**23 of 30 merged.** At the last merge (P4-T3), all 645 tests passed, and typecheck and build were clean.
+**24 of 30 merged.** At the last merge (P5-T2), all 657 tests passed, and typecheck and build were clean.
 
 ### Next steps
 
