@@ -5,13 +5,15 @@ import type { AddressInfo } from "node:net";
 import type { Plugin, ViteDevServer } from "vite";
 import { ERROR_MESSAGES } from "../src/director/errorMessages";
 import type { HealthStatus } from "../src/director/backend";
-import { isAllowedRequest } from "./origin";
+import { isAllowedRequest, isLoopbackAddress } from "./origin";
 import { createRealSdkFactory, FALLBACK_MODELS, SDK_VERSION, type SdkFactory } from "./sdkAdapter";
 import { SessionManager, TurnError } from "./session";
 import { sendEvent, startHeartbeat, startSse } from "./sse";
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const HEALTH_TTL_MS = 60_000;
+/** A logged-out or failed health result is cached briefly, so status polls don't each spawn a CLI process. */
+export const HEALTH_NEGATIVE_TTL_MS = 15_000;
 const SWEEP_MS = 60_000;
 const EFFORTS = new Set(["low", "medium", "high"]);
 
@@ -75,7 +77,19 @@ const str = (b: Record<string, unknown>, k: string, optional = false): string | 
   return v;
 };
 
-export function artistHelper(opts: { factory?: SdkFactory } = {}): Plugin {
+export interface ArtistHelperOptions {
+  factory?: SdkFactory;
+  /** Clock for the health cache (tests). */
+  now?: () => number;
+  /**
+   * Accept /api/* from non-loopback peers (e.g. `--host` on a trusted LAN). Off by default: the helper
+   * drives the owner's Claude login, so only this machine may call it. The origin/host check still applies.
+   */
+  allowNonLoopback?: boolean;
+}
+
+export function artistHelper(opts: ArtistHelperOptions = {}): Plugin {
+  const now = opts.now ?? Date.now;
   return {
     name: "artist-helper",
     apply: "serve",
@@ -105,7 +119,7 @@ export function artistHelper(opts: { factory?: SdkFactory } = {}): Plugin {
       };
 
       async function getHealth(): Promise<HealthStatus> {
-        if (health && Date.now() - health.at < HEALTH_TTL_MS) return health.value;
+        if (health && now() - health.at < (health.value.loggedIn ? HEALTH_TTL_MS : HEALTH_NEGATIVE_TTL_MS)) return health.value;
         healthInFlight ??= (async () => {
           let value: HealthStatus;
           try {
@@ -114,8 +128,8 @@ export function artistHelper(opts: { factory?: SdkFactory } = {}): Plugin {
           } catch {
             value = { ok: true, loggedIn: false, authMode: "unknown", models: FALLBACK_MODELS, sdkVersion: SDK_VERSION, detail: "health check failed" };
           }
-          // Only a logged-in status is cached, so logging in shows up on the next check.
-          health = value.loggedIn ? { at: Date.now(), value } : null;
+          // A logged-out status is cached only briefly, so logging in shows up within HEALTH_NEGATIVE_TTL_MS.
+          health = { at: now(), value };
           return value;
         })().finally(() => (healthInFlight = null));
         return healthInFlight;
@@ -200,6 +214,10 @@ export function artistHelper(opts: { factory?: SdkFactory } = {}): Plugin {
         const url = req.url ?? "";
         if (!url.startsWith("/api/")) return next();
         const path = url.split("?")[0] ?? url;
+        if (!opts.allowNonLoopback && !isLoopbackAddress(req.socket?.remoteAddress)) {
+          req.resume();
+          return sendJson(res, 403, { error: "forbidden" });
+        }
         const h: { origin?: string; host?: string } = {};
         if (typeof req.headers.origin === "string") h.origin = req.headers.origin;
         if (typeof req.headers.host === "string") h.host = req.headers.host;

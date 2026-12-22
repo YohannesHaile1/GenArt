@@ -78,8 +78,11 @@ export class FakeFactory implements SdkFactory {
     this.queries.push(q);
     return q;
   }
+  /** Overrides health() when set (e.g. to report logged out or throw). */
+  healthImpl: (() => ReturnType<SdkFactory["health"]>) | null = null;
   async health() {
     this.healthCalls++;
+    if (this.healthImpl) return this.healthImpl();
     return { loggedIn: true, authMode: "subscription" as const, models: ["claude-sonnet-5-5"], sdkVersion: "0.0.0-fake" };
   }
 }
