@@ -8,7 +8,12 @@ import { mapSdkError } from "./errors";
 import type { OpenOpts, SdkEvent, SdkFactory, SdkQuery, UserMsg } from "./sdkAdapter";
 import { ThoughtExtractor } from "./thoughtExtractor";
 
-export const DEFAULT_IDLE_MS = 6 * 3600 * 1000; // 21600000: survives a usage-limit pause
+/** Idle sessions are reaped after 30 min: far above the 5-minute piece ceiling, far below 6 h. */
+export const DEFAULT_IDLE_MS = 30 * 60 * 1000; // 1800000
+/** A session whose last turn hit the usage limit is kept 6 h, so a usage-limit pause doesn't lose it (design phase 3). */
+export const USAGE_LIMIT_IDLE_MS = 6 * 3600 * 1000; // 21600000
+/** Open sessions (one CLI process each). Opening past this closes the least-recently-used idle session. */
+export const MAX_SESSIONS = 4;
 
 export class TurnError extends Error {
   constructor(
@@ -39,6 +44,8 @@ interface Handle {
   q: SdkQuery;
   lastUsed: number;
   cur: Turn | null;
+  /** the last turn ended with usage_limit: keep the session for the long idle window */
+  limited: boolean;
 }
 
 function toTurnError(ev: Extract<SdkEvent, { kind: "error" }>): TurnError {
@@ -51,14 +58,18 @@ function toTurnError(ev: Extract<SdkEvent, { kind: "error" }>): TurnError {
 export class SessionManager {
   private sessions = new Map<string, Handle>();
   private idleMs: number;
+  private limitedIdleMs: number;
+  private maxSessions: number;
   private now: () => number;
   private graceMs: number;
 
   constructor(
     private factory: SdkFactory,
-    opts: { idleMs?: number; now?: () => number; interruptGraceMs?: number } = {},
+    opts: { idleMs?: number; limitedIdleMs?: number; maxSessions?: number; now?: () => number; interruptGraceMs?: number } = {},
   ) {
     this.idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
+    this.limitedIdleMs = opts.limitedIdleMs ?? USAGE_LIMIT_IDLE_MS;
+    this.maxSessions = opts.maxSessions ?? MAX_SESSIONS;
     this.now = opts.now ?? Date.now;
     this.graceMs = opts.interruptGraceMs ?? 5000;
   }
@@ -67,12 +78,31 @@ export class SessionManager {
     return this.sessions.has(id);
   }
 
+  get size(): number {
+    return this.sessions.size;
+  }
+
   open(o: OpenOpts): string {
+    this.evictForOpen();
     const id = randomUUID();
-    const h: Handle = { q: this.factory.open(o), lastUsed: this.now(), cur: null };
+    const h: Handle = { q: this.factory.open(o), lastUsed: this.now(), cur: null, limited: false };
     this.sessions.set(id, h);
     void this.pump(id, h);
     return id;
+  }
+
+  /**
+   * Makes room for one more session: while at the cap, closes the least-recently-used idle session.
+   * A session with a turn in flight is never closed; if every session is busy the cap is exceeded
+   * (each busy session has a live client streaming it).
+   */
+  private evictForOpen(): void {
+    while (this.sessions.size >= this.maxSessions) {
+      let lru: [string, Handle] | null = null;
+      for (const e of this.sessions) if (!e[1].cur && (!lru || e[1].lastUsed < lru[1].lastUsed)) lru = e;
+      if (!lru) return;
+      this.stop(lru[0]);
+    }
   }
 
   private async pump(id: string, h: Handle): Promise<void> {
@@ -94,6 +124,7 @@ export class SessionManager {
         }
         h.cur = null;
         h.lastUsed = this.now();
+        h.limited = ev.kind === "error" && toTurnError(ev).code === "usage_limit";
         t.markEnded();
         if (t.settled) continue;
         t.settled = true;
@@ -192,7 +223,7 @@ export class SessionManager {
     const now = this.now();
     for (const [id, h] of this.sessions) {
       if (h.cur && !h.cur.settled) continue;
-      if (now - h.lastUsed > this.idleMs) this.stop(id);
+      if (now - h.lastUsed > (h.limited ? this.limitedIdleMs : this.idleMs)) this.stop(id);
     }
   }
 
