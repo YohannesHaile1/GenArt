@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
-import { createServices, exportFilename, triggerDownload } from "../../src/app/services";
+import { createServices, exportFilename, REVOKE_DELAY_MS, triggerDownload } from "../../src/app/services";
 import { openDb } from "../../src/storage/idb";
 import { FakeBackend } from "../../src/director/fakeBackend";
 import { InProcessEngineClient } from "../../src/director/inProcessEngineClient";
@@ -118,10 +118,17 @@ describe("triggerDownload", () => {
       clicked = this;
     });
     vi.useFakeTimers();
-    triggerDownload(new Blob(["x"]), "f.png");
-    vi.runAllTimers();
-    vi.useRealTimers();
-    expect(clicked!.download).toBe("f.png");
-    expect(revoke).toHaveBeenCalledWith("blob:x");
+    try {
+      triggerDownload(new Blob(["x"]), "f.png");
+      expect(clicked!.download).toBe("f.png");
+      // revoked later, not in the same task burst (Firefox can cancel the download otherwise)
+      vi.advanceTimersByTime(REVOKE_DELAY_MS - 1);
+      expect(revoke).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(revoke).toHaveBeenCalledWith("blob:x");
+      expect(REVOKE_DELAY_MS).toBe(30_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
