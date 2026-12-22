@@ -100,6 +100,9 @@ export function exportFilename(createdAt: number, prompt: string): string {
   return `artist-${date}-${slug}.png`;
 }
 
+/** Revoking a download's object URL in the same task burst can cancel the download (Firefox). */
+export const REVOKE_DELAY_MS = 30_000;
+
 export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -108,5 +111,5 @@ export function triggerDownload(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SessionManager } from "../../helper/session";
+import { DEFAULT_IDLE_MS, MAX_SESSIONS, SessionManager, USAGE_LIMIT_IDLE_MS } from "../../helper/session";
 import { FakeFactory, FakeQuery, USAGE, scriptedReply } from "./fakeSdk";
 
 const OPEN = { model: "claude-sonnet-5-5", effort: "low" as const, systemPrompt: "sys", schema: { type: "object" } };
@@ -195,22 +195,96 @@ describe("SessionManager", () => {
     expect(m.has(id)).toBe(false);
   });
 
-  it("sweepIdle closes sessions idle longer than idleMs (default 6 h)", async () => {
+  it("sweepIdle closes sessions idle longer than idleMs (default 30 min)", async () => {
+    expect(DEFAULT_IDLE_MS).toBe(30 * 60_000);
     let now = 1_000_000;
     const { f, m } = setup({ now: () => now });
     const a = m.open(OPEN);
-    now += 3 * 3600_000;
+    now += 20 * 60_000;
     const b = m.open(OPEN);
-    now += 3 * 3600_000 + 1; // a idle 6h+1ms, b idle 3h+1ms
+    now += 10 * 60_000 + 1; // a idle 30 min + 1 ms, b idle 10 min + 1 ms
     m.sweepIdle();
     expect(m.has(a)).toBe(false);
     expect(f.queries[0]?.closed).toBe(true);
     expect(m.has(b)).toBe(true);
     // a turn refreshes the idle clock
     await m.turn(b, { text: "x" }, () => {});
-    now += 4 * 3600_000;
+    now += 25 * 60_000;
     m.sweepIdle();
     expect(m.has(b)).toBe(true);
+    now += 5 * 60_000 + 1;
+    m.sweepIdle();
+    expect(m.has(b)).toBe(false);
+  });
+
+  it("a session whose last turn hit the usage limit is kept for 6 h (design phase 3: survives a usage-limit pause)", async () => {
+    expect(USAGE_LIMIT_IDLE_MS).toBe(6 * 3600_000);
+    let now = 1_000_000;
+    const { f, m } = setup({ now: () => now });
+    let limited = true;
+    f.setup = (q) =>
+      (q.onPush = (_msg, qq) =>
+        limited ? qq.emit({ kind: "error", error: new Error("limit"), code: "usage_limit" }) : scriptedReply(qq, TURN));
+    const id = m.open(OPEN);
+    await expect(m.turn(id, { text: "x" }, () => {})).rejects.toMatchObject({ code: "usage_limit" });
+    now += 5 * 3600_000;
+    m.sweepIdle();
+    expect(m.has(id)).toBe(true);
+    // after the pause a good turn returns the session to the short idle window
+    limited = false;
+    await m.turn(id, { text: "y" }, () => {});
+    now += 30 * 60_000 + 1;
+    m.sweepIdle();
+    expect(m.has(id)).toBe(false);
+  });
+
+  it("caps open sessions: opening past the cap closes the least-recently-used idle session", async () => {
+    expect(MAX_SESSIONS).toBe(4);
+    let now = 0;
+    const { f, m } = setup({ now: () => now });
+    f.setup = (q) => (q.onPush = (_msg, qq) => scriptedReply(qq, TURN));
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      now += 1000;
+      ids.push(m.open(OPEN));
+    }
+    now += 1000;
+    await m.turn(ids[0] as string, { text: "x" }, () => {}); // ids[0] is now the most recently used
+    now += 1000;
+    const e = m.open(OPEN);
+    expect(m.has(e)).toBe(true);
+    expect(m.has(ids[1] as string)).toBe(false); // the LRU idle one
+    expect(f.queries[1]?.closed).toBe(true);
+    expect([ids[0], ids[2], ids[3]].every((id) => m.has(id as string))).toBe(true);
+    expect(m.size).toBe(4);
+  });
+
+  it("the cap never closes a session with a turn in flight", () => {
+    let now = 0;
+    const { f, m } = setup({ now: () => now });
+    f.setup = (q) => (q.onPush = () => {}); // turns never end
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      now += 1000;
+      ids.push(m.open(OPEN));
+    }
+    void m.turn(ids[0] as string, { text: "x" }, () => {}).catch(() => {});
+    void m.turn(ids[1] as string, { text: "x" }, () => {}).catch(() => {});
+    now += 1000;
+    m.open(OPEN);
+    expect(m.has(ids[0] as string)).toBe(true);
+    expect(m.has(ids[1] as string)).toBe(true);
+    expect(m.has(ids[2] as string)).toBe(false); // oldest idle
+    // all busy: the cap is exceeded rather than killing a live turn
+    void m.turn(ids[3] as string, { text: "x" }, () => {}).catch(() => {});
+    const all = [...ids.slice(0, 2), ids[3] as string];
+    const last = m.open(OPEN);
+    void m.turn(last, { text: "x" }, () => {}).catch(() => {});
+    const extra = m.open(OPEN);
+    expect(all.every((id) => m.has(id))).toBe(true);
+    expect(m.has(last)).toBe(true);
+    expect(m.has(extra)).toBe(true);
+    expect(m.size).toBe(5);
   });
 
   it("sweepIdle never closes a session with a turn in flight", () => {
