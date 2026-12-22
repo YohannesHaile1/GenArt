@@ -21,3 +21,60 @@ npm run studio
 ```
 npm test
 ```
+
+## Build status and workflow
+
+This section is the record of where the build stands. Chat history is not kept between Claude sessions, so a new session reads this first. Update it whenever a task's state changes.
+
+Last updated: 2026-12-21.
+
+### How the build works
+
+1. **Plan:** [docs/superpowers/plans/autonomous-pixel-artist-implementation-index.md](docs/superpowers/plans/autonomous-pixel-artist-implementation-index.md) lists 30 tasks (P1-T1 … P7-T2) and what each depends on. Each task has its own plan file next to it. The design specs are in [docs/superpowers/specs/](docs/superpowers/specs/).
+2. **Branch:** all work merges into `feat/autonomous-pixel-artist`. `main` is untouched.
+3. **One task at a time per agent:** a subagent builds a task in its own worktree under `.claude/worktrees/agent-<id>` (branch `worktree-agent-<id>`), following that task's plan file.
+4. **Review:** a second agent reviews the work. Fixes are made and re-reviewed until the review is clean.
+5. **Merge:** merge the worktree branch into `feat/autonomous-pixel-artist` with a commit message of the form `merge: P#-T# <summary> into feature branch`. Then run all three checks on the merged branch:
+
+   ```sh
+   npm test
+   npm run typecheck
+   npm run build
+   ```
+
+6. **Next:** start every task whose dependencies are now all merged. Independent tasks can run in parallel.
+7. **Record:** update the status table and "Next steps" below.
+
+Agents stop when a session ends. Before restarting a task, check its worktree with `git log feat/autonomous-pixel-artist..worktree-agent-<id>` and `git status` to see whether it left work behind.
+
+### Status
+
+| Task | Status |
+| --- | --- |
+| P1-T1 … P1-T6 (foundation) | ✅ merged |
+| P2-T1 … P2-T7 (painting engine) | ✅ merged |
+| P3-T1 Agent SDK spike | ✅ merged |
+| P3-T2 Helper utilities | ✅ merged |
+| P3-T3 Session manager & Vite plugin | ✅ merged |
+| P3-T4 HelperBackend client & live test | ⬜ not started (agent `ae5d701001a923151` stopped, no commits) |
+| P4-T1 Stores, budgets, schema, validation | ✅ merged |
+| P4-T2 Prompts | ✅ merged |
+| P4-T3 Director round loop | ⬜ not started (agent `a54aff2bbafd50e58` stopped, no commits) |
+| P4-T4 Pause, stop, hard stop, reflect hook | ⬜ waiting on P4-T3 |
+| P5-T1 PieceStore & MemoryStore | ✅ merged |
+| P5-T2 Reflection & memory merge | ⬜ waiting on P4-T4 |
+| P5-T3 Export & rerun | ⬜ waiting on P5-T2, P3-T4 |
+| P6-T1 App shell, router, settings | ✅ merged |
+| P6-T2 Studio idle, header, stage meter, canvas | ⬜ waiting on P4-T3, P5-T3 |
+| P6-T3 Journal, filmstrip, overlays | ⬜ waiting on P6-T2, P4-T4 |
+| P6-T4 Gallery, piece detail, memory view | ⬜ waiting on P6-T3, P5-T3 |
+| P7-T1 Engine benchmarks & optimisation | 🟡 built (commit `55ffa31` on `worktree-agent-a125c312b31994ec6`), review was cut off |
+| P7-T2 Live tuning & quality pass | ⬜ waiting on everything |
+
+**20 of 30 merged.** At the last merge (P3-T3), all 611 tests passed, and typecheck and build were clean.
+
+### Next steps
+
+1. Re-run the review of P7-T1. The builder reported identical output from the speedups; the review was checking that claim. Merge if the review is clean.
+2. Start P4-T3 (Director round loop) and P3-T4 (HelperBackend client) in parallel.
+3. Then work through the chain: P4-T4 → P5-T2 → P5-T3 → P6-T2 → P6-T3 → P6-T4 → P7-T2.
