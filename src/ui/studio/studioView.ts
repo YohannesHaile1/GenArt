@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type GenerationSettings } from "../../shared/types";
 import { createCanvasView } from "../canvasView";
 import { h } from "../dom";
 import { go } from "../router";
+import { createDebugPanel } from "../debugPanel";
 import { createFilmstrip } from "./filmstrip";
 import { showFinished } from "./finishedPanel";
 import { createHeader } from "./header";
@@ -14,7 +15,14 @@ import { createPromptForm } from "./promptForm";
 import { createStageMeter } from "./stageMeter";
 
 const HEALTH_POLL_MS = 15000;
-const EVENT_TYPES = ["journal", "thought_delta", "progress", "frame", "paused", "canvas", "ended"] as const;
+const EVENT_TYPES = ["journal", "thought_delta", "progress", "frame", "paused", "canvas", "ended", "debug"] as const;
+
+/** `?debug` in the query string or in the hash's query part turns the debug panel on. */
+function debugEnabled(): boolean {
+  const q = (s: string): boolean => new URLSearchParams(s.startsWith("?") ? s : `?${s}`).has("debug");
+  const hash = location.hash.includes("?") ? location.hash.slice(location.hash.indexOf("?")) : "";
+  return q(location.search) || q(hash);
+}
 
 export function mountStudio(root: HTMLElement, services: AppServices, opts: { rerun?: string } = {}): { dispose(): void } {
   let disposed = false;
@@ -36,6 +44,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
   const filmHost = h("div", { class: "filmstrip" }, filmstrip.el);
   const overlayHost = h("div", { class: "overlay-host" });
   const canvas = createCanvasView(canvasHost, 512);
+  const debug = debugEnabled() ? createDebugPanel() : null;
   const layout = h(
     "div",
     { class: "studio" },
@@ -43,6 +52,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
     h("div", { class: "studio-canvas" }, canvasHost, overlayHost, notice),
     h("div", { class: "studio-side" }, formHost, journalHost),
     filmHost,
+    debug?.el,
   );
   root.replaceChildren(layout);
 
@@ -55,6 +65,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
 
   const resetPanels = (): void => {
     clearOverlays();
+    debug?.reset();
     journal.dispose();
     filmstrip.dispose();
     journal = createJournalView();
@@ -65,6 +76,7 @@ export function mountStudio(root: HTMLElement, services: AppServices, opts: { re
 
   const onEvent = (ev: DirectorEvent): void => {
     if (disposed) return;
+    debug?.onEvent(ev);
     switch (ev.type) {
       case "canvas": canvas.draw(ev.bitmap); break;
       case "progress": header.update(ev); meter.set(ev.stage); break;
