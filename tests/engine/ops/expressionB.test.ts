@@ -107,6 +107,34 @@ describe("glow", () => {
     const { buf } = runOp("glow", { radius: 15 }, { init: square });
     expect(buf.data[(32 * 64 + 38) * 4] as number).toBeGreaterThan(0.001);
   });
+  // A mid-grey canvas with a bright square: an explicit non-additive blend must not black out the region.
+  const greyWithSquare = (b: PixelBuffer): void => {
+    defaultInit(b);
+    for (let y = 28; y < 36; y++) for (let x = 28; x < 36; x++) { const i = (y * 64 + x) * 4; b.data[i] = 1; b.data[i + 1] = 1; b.data[i + 2] = 1; }
+  };
+  const meanLuma = (b: PixelBuffer): number => {
+    let s = 0; for (let i = 0; i < b.data.length; i += 4) s += luma(b.data, i);
+    return s / (b.data.length / 4);
+  };
+  const before = (() => { const b = createBuffer(64, 64); greyWithSquare(b); return meanLuma(b); })();
+  for (const blend of ["add", "normal", "multiply", "screen", "lighten", "darken", "overlay", "soft_light"] as const) {
+    for (const radius of [4, 15]) {
+      it(`blend ${blend} (radius ${radius}) keeps the region's mean luma`, () => {
+        const { buf } = runOp("glow", { radius }, { init: greyWithSquare, blend });
+        expect(meanLuma(buf)).toBeGreaterThan(before * 0.8);
+        for (const v of buf.data) expect(Number.isFinite(v)).toBe(true);
+      });
+    }
+  }
+  it("blend normal leaves pixels far from any highlight unchanged", () => {
+    const { buf } = runOp("glow", {}, { init: square, blend: "normal" });
+    const b0 = createBuffer(64, 64); square(b0);
+    expect(buf.data[(2 * 64 + 2) * 4] as number).toBeCloseTo(b0.data[(2 * 64 + 2) * 4] as number, 5);
+    const g = createBuffer(64, 64); greyWithSquare(g);
+    const out = runOp("glow", {}, { init: greyWithSquare, blend: "normal" }).buf;
+    const i = (4 * 64 + 4) * 4; // a dim pixel far from the square
+    for (let c = 0; c < 3; c++) expect(out.data[i + c] as number).toBeCloseTo(g.data[i + c] as number, 4);
+  });
 });
 
 describe("smudge", () => {

@@ -26,6 +26,8 @@ export interface OpContext {
   palette: LinearColor[];
   w: number;
   h: number;
+  /** The blend mode the layer will be composited with (the call's, else the op's default). Optional for hand-built contexts. */
+  blend?: BlendMode;
   /** Canvas units (0..100) to pixels along the width. */
   px(units: number): number;
   /** RGBA scratch buffer from the pool (contents unspecified). */

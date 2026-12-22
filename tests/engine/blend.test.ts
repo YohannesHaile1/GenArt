@@ -58,4 +58,30 @@ describe("composite", () => {
     expect(buf.data[3]).toBeCloseTo(0.5, 6);
     expect(buf.data[0]).toBeCloseTo(0.8, 5);
   });
+  it("never writes NaN or ±Infinity, whatever the layer, mask or opacity holds", () => {
+    const bad = [NaN, Infinity, -Infinity];
+    for (const mode of Object.keys(ref) as BlendMode[]) {
+      for (const v of bad) {
+        const cases: { layer: number[]; mask: number; opacity: number }[] = [
+          { layer: [v, 0.5, 0.5, 1], mask: 1, opacity: 1 },
+          { layer: [0.5, v, v, 1], mask: 1, opacity: 1 },
+          { layer: [0.5, 0.5, 0.5, v], mask: 1, opacity: 1 },
+          { layer: [0.5, 0.5, 0.5, 1], mask: v, opacity: 1 },
+          { layer: [0.5, 0.5, 0.5, 1], mask: 1, opacity: v },
+        ];
+        for (const c of cases) {
+          for (const startA of [1, 0.5, 0]) {
+            const buf = createBuffer(1, 1);
+            buf.data.set([0, 0.25, 1, startA]);
+            composite(buf, new Float32Array(c.layer), new Float32Array([c.mask]), c.opacity, mode);
+            for (const x of buf.data) {
+              expect(Number.isFinite(x), `${mode} ${JSON.stringify(c)} -> ${Array.from(buf.data)}`).toBe(true);
+              expect(x).toBeGreaterThanOrEqual(0);
+              expect(x).toBeLessThanOrEqual(1);
+            }
+          }
+        }
+      }
+    }
+  });
 });
